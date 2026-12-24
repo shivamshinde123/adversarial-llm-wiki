@@ -33,12 +33,12 @@ import os
 import socket
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from adversarial_wiki.errors import TopicLocked
+from adversarial_wiki.errors import TopicLocked, WikiError
 from adversarial_wiki.reporting import Reporter
 
 logger = logging.getLogger(__name__)
@@ -146,7 +146,40 @@ def topic_lock(
             holds the lock. Raised immediately; there is no waiting.
     """
     topic_dir.mkdir(parents=True, exist_ok=True)
-    path = lock_path(topic_dir)
+
+    def busy(path: Path, holder: str) -> WikiError:
+        return TopicLocked(
+            f"Topic '{topic_dir.name}' is already being compiled ({holder}). "
+            "Wait for that compile to finish or stop it, then try again. "
+            f"If no compile is running, delete {path} and try again."
+        )
+
+    with file_lock(
+        lock_path(topic_dir), busy=busy, label=f"topic '{topic_dir.name}'",
+        purpose=purpose, reporter=reporter,
+    ) as path:
+        yield path
+
+
+@contextmanager
+def file_lock(
+    path: Path,
+    *,
+    busy: Callable[[Path, str], WikiError],
+    label: str,
+    purpose: str,
+    reporter: Reporter | None = None,
+) -> Iterator[Path]:
+    """Hold an exclusive OS lock on ``path`` (see the module docstring).
+
+    Args:
+        path: Lock file; its parent directory must exist.
+        busy: Builds the error raised when the lock is held elsewhere, from
+            the lock path and a description of the holder.
+        label: Names what is locked, in the stale-lock warning.
+        purpose: Short label written into the lock file.
+        reporter: Receives the stale-lock warning.
+    """
     key = (str(path.resolve()), threading.get_ident())
 
     with _held_guard:
@@ -167,18 +200,13 @@ def topic_lock(
         _try_os_lock(fd)
     except OSError as exc:
         os.close(fd)
-        holder = _describe_holder(read_lock_info(path))
-        raise TopicLocked(
-            f"Topic '{topic_dir.name}' is already being compiled ({holder}). "
-            "Wait for that compile to finish or stop it, then try again. "
-            f"If no compile is running, delete {path} and try again."
-        ) from exc
+        raise busy(path, _describe_holder(read_lock_info(path))) from exc
 
     try:
         stale = _parse_info(_read_fd(fd))
         if stale is not None:
             message = (
-                f"took over a stale lock on topic '{topic_dir.name}' "
+                f"took over a stale lock on {label} "
                 f"({_describe_holder(stale)}); that process is no longer running."
             )
             logger.warning(message)
