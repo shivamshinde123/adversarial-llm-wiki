@@ -199,6 +199,7 @@ export async function writeSelfCheckReport(file: string, results: readonly SelfC
     packaged: app.isPackaged,
     results,
   };
-  await writeFile(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  // 'wx': never overwrite an existing file.
+  await writeFile(file, `${JSON.stringify(report, null, 2)}\n`, { encoding: 'utf8', flag: 'wx' });
   return pass;
 }

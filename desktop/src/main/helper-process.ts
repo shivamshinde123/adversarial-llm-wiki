@@ -193,6 +193,11 @@ export class HelperProcess {
     return this.#state;
   }
 
+  /** How the helper is started: command, arguments and environment (no secrets). */
+  get launch(): HelperLaunch {
+    return this.#launch;
+  }
+
   /** PID of the running helper, if any. */
   get pid(): number | undefined {
     const instance = this.#instance;
@@ -283,7 +288,7 @@ export class HelperProcess {
     if (!timedOut) return 'stopped';
     if (instance !== this.#instance || instance.closed) return 'stopped';
     instance.cancelKilledJob = jobId;
-    this.#log(`[helper] job ${jobId} did not stop within ${this.#cancelGraceMs} ms; restarting the helper`);
+    this.#log(`lifecycle: job ${jobId} did not stop within ${this.#cancelGraceMs} ms; restarting the helper`);
     await this.#killInstance(instance, 'cancel_timeout');
     return 'killed';
   }
@@ -302,7 +307,7 @@ export class HelperProcess {
       instance.killReason ??= 'stop';
       instance.child.stdin?.end();
       if (!(await this.#waitClosed(instance, this.#stopGraceMs))) {
-        this.#log('[helper] did not exit after stdin closed; killing it');
+        this.#log('lifecycle: did not exit after stdin closed; killing it');
         await this.#killInstance(instance, 'stop');
       }
     }
@@ -429,7 +434,7 @@ export class HelperProcess {
         } catch (error) {
           if (error instanceof HelperError && error.code === 'invalid_params') {
             // A bad setting is the caller's problem, not the helper's; keep it running.
-            this.#log(`[helper] configure rejected: ${error.message}`);
+            this.#log(`lifecycle: configure rejected: ${error.message}`);
           } else {
             throw error;
           }
@@ -448,7 +453,7 @@ export class HelperProcess {
       clearTimeout(timer);
       if (instance !== this.#instance || instance.closed) return;
       const failure = error instanceof HelperError ? error : new HelperError('helper_unavailable', String(error));
-      this.#log(`[helper] start failed: ${failure.message}`);
+      this.#log(`lifecycle: start failed: ${failure.message}`);
       if (failure.code === 'incompatible_helper') {
         // Restarting cannot fix a version mismatch.
         this.#failure = failure;
@@ -503,7 +508,7 @@ export class HelperProcess {
       if (instance.stdoutBytes > this.#maxLineBytes) {
         instance.stdoutChunks = [];
         instance.stdoutBytes = 0;
-        this.#log('[helper] protocol line too long; restarting the helper');
+        this.#log('lifecycle: protocol line too long; restarting the helper');
         void this.#killInstance(instance, 'protocol_error');
       }
     }
@@ -515,12 +520,12 @@ export class HelperProcess {
     try {
       message = JSON.parse(line);
     } catch {
-      this.#log(`[helper] ignored a non-JSON stdout line (${line.length} chars)`);
+      this.#log(`lifecycle: ignored a non-JSON stdout line (${line.length} chars)`);
       return;
     }
     if (!isRecord(message) || (typeof message['id'] !== 'string' && typeof message['id'] !== 'number')) {
       if (isRecord(message) && isRecord(message['error'])) {
-        this.#log(`[helper] error without a request id: ${String(message['error']['code'])}`);
+        this.#log(`lifecycle: error without a request id: ${String(message['error']['code'])}`);
       }
       return;
     }
@@ -531,7 +536,7 @@ export class HelperProcess {
       try {
         pending.onEvent?.(message['event'], data);
       } catch (error) {
-        this.#log(`[helper] event handler failed: ${String(error)}`);
+        this.#log(`lifecycle: event handler failed: ${String(error)}`);
       }
       return;
     }
@@ -616,7 +621,7 @@ export class HelperProcess {
     const detail = spawnError
       ? `could not start: ${spawnError.code ?? spawnError.message}`
       : `exited (code ${code}, signal ${signal}${reason ? `, ${reason}` : ''})`;
-    this.#log(`[helper] pid ${instance.child.pid ?? '-'} ${detail}`);
+    this.#log(`lifecycle: pid ${instance.child.pid ?? '-'} ${detail}`);
     if (stopping) return;
 
     if (spawnError && (spawnError.code === 'ENOENT' || spawnError.code === 'EACCES')) {

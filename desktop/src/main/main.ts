@@ -1,21 +1,29 @@
 /**
  * Electron main process: the only place with Node and OS access. It serves
  * the bundled renderer over `app://wiki`, locks down every WebContents and
- * the session, and answers a small, validated IPC surface.
+ * the session, answers a small, validated IPC surface, and owns the bundled
+ * Python helper process (started at launch, stopped before quit).
  */
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { IPC_CONTRACT_VERSION, type AppInfo } from '../shared/ipc-contract.ts';
 import { createExternalLinkOpener } from './external-links.ts';
 import { hardenSession, hardenWebContents } from './harden.ts';
+import { helperCommand, helperEnvironment, HelperProcess } from './helper-process.ts';
+import { runHelperSmoke, writeHelperSmokeReport } from './helper-smoke.ts';
 import { createIpcHandlers, registerIpcHandlers } from './ipc.ts';
 import { APP_SCHEME, RENDERER_ENTRY_URL, secureWebPreferences } from './policy.ts';
+import { createBeforeQuitHandler } from './quit-guard.ts';
 import { createRendererProtocolHandler } from './renderer-protocol.ts';
-import { parseSelfCheckOutput } from './self-check-args.ts';
 import { runSelfCheck, writeSelfCheckReport } from './self-check.ts';
+import { parseTestHook } from './test-hooks.ts';
 
-const selfCheckOutput = parseSelfCheckOutput(process.argv);
-const allowDevTools = !app.isPackaged && selfCheckOutput === null;
+// CI-only switches; a normal launch (and any launch without the CI env var) ignores them.
+const testHook = parseTestHook(process.argv, process.env);
+const selfCheckOutput = testHook.mode === 'self-check' ? testHook.output : null;
+const allowDevTools = !app.isPackaged && testHook.mode === 'none';
 const rendererRoot = path.join(__dirname, '..', 'renderer');
 const preloadPath = path.join(__dirname, '..', 'preload', 'preload.cjs');
 
@@ -25,6 +33,36 @@ let mainWindow: BrowserWindow | null = null;
 // Self-check never opens anything: it records the request and declines.
 const confirmRequests: string[] = [];
 const openedUrls: string[] = [];
+
+/** The running Python helper; the smoke test swaps in its own fake-mode helper. */
+let helper: HelperProcess | null = null;
+
+function createHelper(options: { fake: boolean; cwd: string; configure?: () => Record<string, unknown> | null }): HelperProcess {
+  const { command, args } = helperCommand({
+    packaged: app.isPackaged,
+    resourcesPath: process.resourcesPath,
+    appPath: app.getAppPath(),
+    platform: process.platform,
+    // Development only: point at a virtualenv's python. A packaged build ignores it.
+    devPython: app.isPackaged ? undefined : process.env['ADVERSARIAL_WIKI_DEV_PYTHON'],
+    fake: options.fake,
+    // Slow enough for the smoke test's cancel to land mid-job.
+    fakeDelaySeconds: options.fake ? 0.2 : 0,
+    join: path.join,
+    isAbsolute: path.isAbsolute,
+  });
+  return new HelperProcess({
+    // The key is never in argv or env; it is sent in `configure` on stdin.
+    launch: { command, args, env: helperEnvironment(process.env, process.platform), cwd: options.cwd },
+    ...(options.configure ? { configure: options.configure } : {}),
+    onLog: (line) => console.log(`[helper] ${line}`),
+    onStateChange: (state, detail) => console.log(`[helper] ${state}: ${detail}`),
+  });
+}
+
+async function stopHelper(): Promise<void> {
+  await helper?.stop().catch((error: unknown) => console.error('[helper] stop failed', error));
+}
 
 // Must run before the app is ready.
 protocol.registerSchemesAsPrivileged([{ scheme: APP_SCHEME, privileges: { standard: true, secure: true } }]);
@@ -113,6 +151,27 @@ async function selfCheckAndQuit(window: BrowserWindow, output: string): Promise<
   } catch (error) {
     console.error('[self-check] failed', error);
   }
+  // app.exit skips before-quit, so stop the helper here.
+  await stopHelper();
+  app.exit(pass ? 0 : 1);
+}
+
+async function helperSmokeAndQuit(output: string): Promise<void> {
+  let pass = false;
+  const workDir = await mkdtemp(path.join(os.tmpdir(), 'adversarial-wiki-smoke-'));
+  try {
+    const report = await runHelperSmoke({
+      workDir,
+      packaged: app.isPackaged,
+      createHelper: (configure) => (helper = createHelper({ fake: true, cwd: workDir, configure })),
+      createDefaultHelper: () => (helper = createHelper({ fake: false, cwd: workDir })),
+    });
+    pass = await writeHelperSmokeReport(output, report);
+  } catch (error) {
+    console.error('[helper-smoke] failed', error);
+  }
+  await stopHelper();
+  await rm(workDir, { recursive: true, force: true }).catch(() => {});
   app.exit(pass ? 0 : 1);
 }
 
@@ -131,9 +190,20 @@ if (!app.requestSingleInstanceLock()) {
   });
 
   app.on('window-all-closed', () => app.quit());
+  // Quit waits for the helper to stop; a last-resort kill covers abrupt exits.
+  app.on('before-quit', createBeforeQuitHandler(() => helper, () => app.quit()));
+  process.on('exit', () => helper?.killNow());
 
   void app.whenReady().then(() => {
     if (app.isPackaged) Menu.setApplicationMenu(null);
+    if (testHook.mode === 'helper-smoke') {
+      // No window: drive the fake-mode helper, write the report and exit.
+      void helperSmokeAndQuit(testHook.output);
+      return;
+    }
+    helper = createHelper({ fake: false, cwd: app.getPath('userData') });
+    helper.start();
+    helper.ready().catch((error: unknown) => console.error('[helper] not available', error));
     hardenSession(session.defaultSession, allowDevTools);
     protocol.handle(APP_SCHEME, createRendererProtocolHandler(rendererRoot));
     registerIpcHandlers(
