@@ -1,7 +1,8 @@
 """Tests for adversarial_wiki.llm (issue 22).
 
 The Anthropic SDK is exercised for real, but its HTTP transport is replaced
-with ``httpx.MockTransport`` that replays a canned server-sent-event stream.
+with a ``MockTransport`` (from the SDK's own HTTP library) that replays a
+canned server-sent-event stream.
 No request leaves the process and no real API key is used.
 """
 
@@ -10,14 +11,28 @@ from __future__ import annotations
 import json
 
 import anthropic
-import httpx
 import pytest
+
+# anthropic>=2 is built on httpx2; older releases use httpx. The mock
+# transport must come from the same library the SDK's client uses.
+if int(anthropic.__version__.split(".")[0]) >= 2:
+    import httpx2 as httpx
+else:  # pragma: no cover - depends on the installed SDK
+    import httpx
 
 from adversarial_wiki import llm
 from adversarial_wiki.errors import Cancelled, LLMError, MissingApiKey
 from adversarial_wiki.reporting import CancelToken
 
 FAKE_KEY = "test-key-not-real"
+
+
+def _sent_key(request) -> str | None:
+    """API key the SDK sent: ``x-api-key`` (SDK 0.x) or a Bearer token (SDK 2.x)."""
+    if "x-api-key" in request.headers:
+        return request.headers["x-api-key"]
+    auth = request.headers.get("authorization", "")
+    return auth.removeprefix("Bearer ") if auth.startswith("Bearer ") else None
 
 
 def _sse(events: list[dict]) -> bytes:
@@ -123,7 +138,7 @@ def test_call_streams_and_returns_text(api):
     assert body["max_tokens"] == 123
     assert body["system"] == "sys"
     assert body["messages"] == [{"role": "user", "content": "hello"}]
-    assert api.requests[-1].headers["x-api-key"] == FAKE_KEY
+    assert _sent_key(api.requests[-1]) == FAKE_KEY
 
 
 def test_call_joins_text_blocks_after_a_thinking_block(api):
@@ -204,13 +219,13 @@ def test_configured_api_key_is_used_without_environment(api, monkeypatch):
 
     llm.call("sys", "user")
 
-    assert api.requests[-1].headers["x-api-key"] == "configured-key-not-real"
+    assert _sent_key(api.requests[-1]) == "configured-key-not-real"
 
 
 def test_configured_api_key_overrides_environment(api):
     llm.configure(api_key="configured-key-not-real")
     llm.call("sys", "user")
-    assert api.requests[-1].headers["x-api-key"] == "configured-key-not-real"
+    assert _sent_key(api.requests[-1]) == "configured-key-not-real"
 
 
 def test_client_is_rebuilt_when_key_changes(api):
@@ -222,7 +237,7 @@ def test_client_is_rebuilt_when_key_changes(api):
     llm.configure(api_key="other-key-not-real")
     llm.call("sys", "user")
     assert llm._client is not first
-    assert api.requests[-1].headers["x-api-key"] == "other-key-not-real"
+    assert _sent_key(api.requests[-1]) == "other-key-not-real"
 
 
 def test_missing_api_key_raises_typed_error(api, monkeypatch):
