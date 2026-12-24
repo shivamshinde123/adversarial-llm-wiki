@@ -9,9 +9,11 @@ import pytest
 from click.testing import CliRunner
 
 from adversarial_wiki.cli import cli
+from adversarial_wiki.errors import InvalidTopicName
 from adversarial_wiki.utils import (
     TOPICS_DIR,
     TOPICS_DIR_ENV_VAR,
+    _validate_topic_name,
     get_topic_dir,
     get_topics_dir,
     init_topic_dirs,
@@ -147,3 +149,94 @@ def test_cli_help_lists_topics_dir():
         result = CliRunner().invoke(cli, [command, "--help"])
         assert "--topics-dir" in result.output
         assert ENV in result.output
+
+
+# ---------------------------------------------------------------------------
+# Topic-name validation (portable to Windows on every OS)
+# ---------------------------------------------------------------------------
+
+RESERVED = (
+    ["CON", "PRN", "AUX", "NUL"]
+    + [f"COM{i}" for i in range(1, 10)]
+    + [f"LPT{i}" for i in range(1, 10)]
+)
+
+
+@pytest.mark.parametrize("name", RESERVED)
+def test_reserved_windows_names_rejected(name):
+    for variant in (name, name.lower(), name.capitalize(), f"{name}.txt", f"{name.lower()}.tar.gz"):
+        with pytest.raises(InvalidTopicName, match="reserved by Windows"):
+            _validate_topic_name(variant)
+
+
+@pytest.mark.parametrize("name", ["COM\u00b9", "lpt\u00b2.md", "CONIN$", "conout$", "CON .txt"])
+def test_other_windows_device_names_rejected(name):
+    with pytest.raises(InvalidTopicName, match="reserved by Windows"):
+        _validate_topic_name(name)
+
+
+@pytest.mark.parametrize("name", [
+    "CONSOLE", "console-wars", "icon", "COM10", "LPT0", "com", "nullable", "aux-power",
+    "prn2", "my.CON", "remote-work", "Remote Work 2026", "a.b",
+])
+def test_similar_but_allowed_names(name):
+    assert _validate_topic_name(name) == name
+
+
+@pytest.mark.parametrize("char", list(':*?"<>|'))
+def test_forbidden_characters_rejected(char):
+    with pytest.raises(InvalidTopicName, match="must not contain any of these characters") as excinfo:
+        _validate_topic_name(f"bad{char}name")
+    assert f"found: {char}" in str(excinfo.value)
+
+
+def test_forbidden_characters_message_lists_all_found():
+    with pytest.raises(InvalidTopicName) as excinfo:
+        _validate_topic_name("a?b:c")
+    assert str(excinfo.value) == (
+        'topic must not contain any of these characters: : * ? " < > | (found: : ?)'
+    )
+
+
+@pytest.mark.parametrize("name", ["topic.", "topic..", "...", "topic .", "topic. ."])
+def test_trailing_dot_or_space_rejected(name):
+    with pytest.raises(InvalidTopicName, match="must not end with a dot or a space"):
+        _validate_topic_name(name)
+
+
+def test_surrounding_whitespace_is_still_stripped():
+    # Existing behaviour: whitespace around the name is trimmed, so a trailing
+    # space can never reach the file system.
+    assert _validate_topic_name("  remote-work  ") == "remote-work"
+
+
+@pytest.mark.parametrize("name", ["a\x00b", "a\nb", "tab\there", "del\x7f"])
+def test_control_characters_rejected(name):
+    with pytest.raises(InvalidTopicName, match="control characters"):
+        _validate_topic_name(name)
+
+
+@pytest.mark.parametrize("name, message", [
+    ("", "topic must not be empty"),
+    ("..", "topic must not be '.' or '..'"),
+    ("a/b", "topic must not contain path separators"),
+    ("a\\b", "topic must not contain path separators"),
+])
+def test_existing_validation_messages_unchanged(name, message):
+    with pytest.raises(ValueError, match=message.replace(".", r"\.")):
+        _validate_topic_name(name)
+
+
+@pytest.mark.parametrize("args, message", [
+    (["compile", "--topic", "CON", "--manual"], "uses a name reserved by Windows"),
+    (["compile", "--topic", "nul.txt", "--manual"], "uses a name reserved by Windows"),
+    (["debate", "--topic", "what?", "--question", "Q?"], "must not contain any of these characters"),
+    (["lint", "--topic", "trailing."], "must not end with a dot or a space"),
+])
+def test_cli_rejects_non_portable_names(in_tmp, args, message):
+    result = CliRunner().invoke(cli, args)
+
+    assert result.exit_code == 2
+    assert "Invalid value for '--topic'" in result.output
+    assert message in result.output
+    assert not (in_tmp / "topics").exists()

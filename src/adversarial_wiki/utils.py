@@ -43,11 +43,30 @@ def get_topics_dir(topics_dir: str | os.PathLike[str] | None = None) -> Path:
     return TOPICS_DIR
 
 
+# Device names Windows reserves in every directory, with or without an
+# extension and in any letter case (CON, con.txt, Com1.md, ...). Includes the
+# superscript-digit COM/LPT variants and CONIN$/CONOUT$, which Windows also
+# treats as devices.
+_WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"COM{d}" for d in "123456789\u00b9\u00b2\u00b3"}
+    | {f"LPT{d}" for d in "123456789\u00b9\u00b2\u00b3"}
+)
+# Characters Windows forbids in file names (path separators are checked separately).
+_WINDOWS_FORBIDDEN_CHARS = ':*?"<>|'
+
+
 def _validate_topic_name(topic: str) -> str:
     """Validate and return a safe single-component topic name.
 
     Rejects empty strings, '.', '..', and any name containing path separators
     or absolute path anchors — preventing path traversal via user-supplied topic names.
+
+    Also rejects names that are not portable to Windows, on every OS, so a
+    topic created on one machine can be opened on another: control
+    characters, any of ``: * ? " < > |``, a trailing dot or space, and the
+    reserved device names CON, PRN, AUX, NUL, COM1-COM9 and LPT1-LPT9 (with
+    or without an extension, any case).
 
     Args:
         topic: Raw topic name from user input.
@@ -65,6 +84,23 @@ def _validate_topic_name(topic: str) -> str:
         raise InvalidTopicName("topic must not be '.' or '..'")
     if "/" in topic or "\\" in topic:
         raise InvalidTopicName("topic must not contain path separators")
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in topic):
+        raise InvalidTopicName("topic must not contain control characters")
+    bad_chars = sorted({ch for ch in topic if ch in _WINDOWS_FORBIDDEN_CHARS},
+                       key=_WINDOWS_FORBIDDEN_CHARS.index)
+    if bad_chars:
+        raise InvalidTopicName(
+            f"topic must not contain any of these characters: "
+            f"{' '.join(_WINDOWS_FORBIDDEN_CHARS)} (found: {' '.join(bad_chars)})"
+        )
+    if topic.endswith((".", " ")):
+        raise InvalidTopicName("topic must not end with a dot or a space")
+    stem = topic.split(".", 1)[0].rstrip(" ").upper()
+    if stem in _WINDOWS_RESERVED_NAMES:
+        raise InvalidTopicName(
+            f"topic '{topic}' uses a name reserved by Windows "
+            "(CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+        )
     topic_path = Path(topic)
     # anchor is non-empty for absolute paths (e.g. "/foo" or "C:\\foo")
     # name != topic when topic contains separators that Path normalised away
