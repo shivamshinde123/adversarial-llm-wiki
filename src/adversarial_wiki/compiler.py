@@ -148,7 +148,7 @@ def _extract_concepts(
         '["Productivity Gains", "Work-Life Balance", "Remote Collaboration Tools"]'
     )
     checkpoint(cancel)
-    response = llm.call(system, user, max_tokens=1024)
+    response = llm.call(system, user, max_tokens=1024, cancel=cancel)
     try:
         concepts = json.loads(extract_json(response))
         if isinstance(concepts, list):
@@ -197,7 +197,7 @@ def _write_article(
         f"Sources:\n{combined[:_SOURCE_CHAR_LIMIT]}"
     )
     checkpoint(cancel)
-    article_body = llm.call(system, user)
+    article_body = llm.call(system, user, cancel=cancel)
 
     # Fix 4: only include URLs that actually appear in this article's body,
     # not all source URLs — gives accurate per-article attribution
@@ -310,7 +310,7 @@ def _flag_contradictions(
         f"Sources:\n{combined[:_CONTRADICTION_CHAR_LIMIT]}"
     )
     checkpoint(cancel)
-    response = llm.call(system, user, max_tokens=1024)
+    response = llm.call(system, user, max_tokens=1024, cancel=cancel)
 
     try:
         flags = json.loads(extract_json(response))

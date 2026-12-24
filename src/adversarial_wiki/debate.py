@@ -173,7 +173,7 @@ def _retrieve_articles(
         'Example: ["productivity", "work-life-balance"]'
     )
     checkpoint(cancel)
-    response = llm.call(system, user, max_tokens=512)
+    response = llm.call(system, user, max_tokens=512, cancel=cancel)
 
     slugs = _parse_slug_list(response)
 
@@ -225,7 +225,7 @@ def _argue(
         f"Your wiki articles ({side} perspective):\n{articles_text}"
     )
     checkpoint(cancel)
-    return llm.call(system, user)
+    return llm.call(system, user, cancel=cancel)
 
 
 # ---------------------------------------------------------------------------
@@ -263,7 +263,7 @@ def _surface_assumptions(
         f"## Wiki B (Con) Argues:\n{con_argument}"
     )
     checkpoint(cancel)
-    return llm.call(system, user)
+    return llm.call(system, user, cancel=cancel)
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +433,7 @@ def _generate_followup_questions(
         f"## User Answers So Far\n{answers_text}"
     )
     checkpoint(cancel)
-    return llm.call(system, user)
+    return llm.call(system, user, cancel=cancel)
 
 
 def _format_round(round_num: int, user_answers: str, new_questions: str) -> str:

@@ -131,7 +131,7 @@ def _generate_queries(
         'Return a JSON array of search queries. Example: ["query one", "query two", "query three"]'
     )
     checkpoint(cancel)
-    response = llm.call(system, user, max_tokens=512)
+    response = llm.call(system, user, max_tokens=512, cancel=cancel)
     try:
         queries = json.loads(extract_json(response))
         if isinstance(queries, list):
