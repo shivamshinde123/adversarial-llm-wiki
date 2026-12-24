@@ -14,7 +14,10 @@ adversarial-wiki compile --topic "topic-name" --auto
 adversarial-wiki compile --topic "topic-name" --auto --pro "stance A" --con "stance B"
 adversarial-wiki debate --topic "topic-name" --question "your question"
 adversarial-wiki lint --topic "topic-name"
+adversarial-wiki serve --stdio   # desktop helper process (NDJSON on stdio)
 ```
+
+`serve --stdio` (also `python -m adversarial_wiki.server`) is the desktop app's helper process, in `server.py`. stdout carries protocol messages only and logs go to stderr. The API key comes only from the `configure` message and is redacted from all output. `docs/sidecar-protocol.md` is the protocol specification, and `tests/test_server.py` checks that it lists exactly the implemented methods and error codes.
 
 ## Folder Structure
 
