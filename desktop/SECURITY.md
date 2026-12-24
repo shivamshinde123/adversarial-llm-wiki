@@ -1,0 +1,85 @@
+# Desktop security baseline
+
+This file records how the desktop shell meets each item of Electron's
+[security checklist](https://www.electronjs.org/docs/latest/tutorial/security#checklist-security-recommendations)
+(20 items, read from `docs/tutorial/security.md` in the Electron repository on 2026-12-24).
+Every item is **Pass** or **N/A**, with the reason and where it is enforced and tested.
+
+Threat model in one line: wiki and debate text is LLM output written from untrusted web pages, so the
+renderer must treat everything it displays as hostile. A prompt-injected page must not be able to run
+script, reach Node or the OS, load remote content, navigate the window or open arbitrary URLs.
+
+Later issues that add screens, IPC channels or the Python helper must keep every row below at Pass
+and update this file in the same pull request.
+
+## Checklist
+
+| # | Recommendation | Status | How it is met | Enforced in | Tested by |
+|---|---|---|---|---|---|
+| 1 | Only load secure content | Pass | The window loads only `app://wiki/index.html`, served from files inside the app's ASAR. The session cancels every request that is not an `app://wiki` asset (DevTools URLs are also allowed in unpackaged development builds only), so no HTTP, WebSocket or `file:` content can load. CSP repeats this (`default-src 'none'`, `connect-src 'none'`). | `src/main/policy.ts` (`isAllowedRequestUrl`), `src/main/harden.ts` (`hardenSession`) | `test/policy.test.ts`, `test/harden.test.ts`; self-check "remote fetch blocked" |
+| 2 | Do not enable Node.js integration for remote content | Pass | `nodeIntegration`, `nodeIntegrationInWorker` and `nodeIntegrationInSubFrames` are all `false`. There is no remote content (item 1). | `src/main/policy.ts` (`secureWebPreferences`) | `test/policy.test.ts`; self-check "no Node globals in renderer" |
+| 3 | Enable context isolation | Pass | `contextIsolation: true`. The preload talks to the page only through `contextBridge`. | `src/main/policy.ts`, `src/preload/preload.ts` | `test/policy.test.ts`; self-check "only window.wiki API exposed" |
+| 4 | Enable process sandboxing | Pass | `sandbox: true` on every window and `app.enableSandbox()` before `ready`. The preload is a single esbuild bundle because sandboxed preloads cannot `require` local files. | `src/main/policy.ts`, `src/main/main.ts`, `scripts/build.mjs` | `test/policy.test.ts`; self-check "renderer process sandboxed" (Windows reports `sandboxed: true`) |
+| 5 | Handle session permission requests from remote content | Pass | Permission request, permission check, device and display-media handlers deny everything. The app needs no browser permissions. | `src/main/harden.ts` (`hardenSession`) | `test/harden.test.ts` |
+| 6 | Do not disable `webSecurity` | Pass | `webSecurity: true` is pinned. | `src/main/policy.ts` | `test/policy.test.ts` |
+| 7 | Define a Content Security Policy | Pass | Strict CSP sent as a header on **every** `app://` response, including 404 and 405 errors, and repeated in a `<meta>` tag: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`. No `unsafe-inline`, no `unsafe-eval`, no remote sources. `index.html` has no inline script, style or event handler. | `src/main/policy.ts` (`CONTENT_SECURITY_POLICY`), `src/main/renderer-protocol.ts`, `src/renderer/index.html` | `test/csp.test.ts`; self-check "CSP header on every app:// response", "eval blocked by CSP", "inline script blocked by CSP" |
+| 8 | Do not enable `allowRunningInsecureContent` | Pass | `allowRunningInsecureContent: false` is pinned. | `src/main/policy.ts` | `test/policy.test.ts` |
+| 9 | Do not enable experimental features | Pass | `experimentalFeatures: false` is pinned. | `src/main/policy.ts` | `test/policy.test.ts` |
+| 10 | Do not use `enableBlinkFeatures` | Pass | Never set; the test asserts the key is absent from the pinned preferences. | `src/main/policy.ts` | `test/policy.test.ts` |
+| 11 | Do not use `allowpopups` for WebViews | N/A | The app uses no `<webview>`: `webviewTag: false`, and `will-attach-webview` is cancelled on every WebContents as a second guard. | `src/main/policy.ts`, `src/main/harden.ts` | `test/harden.test.ts` ("never attaches a webview") |
+| 12 | Verify WebView options before creation | N/A | Same as item 11: no webview can attach, so there are no webview options to verify. | `src/main/harden.ts` | `test/harden.test.ts` |
+| 13 | Disable or limit navigation | Pass | `will-navigate`, `will-frame-navigate` and `will-redirect` are cancelled for every URL except the renderer entry point, on every WebContents (`web-contents-created`). Links in the page are intercepted and sent to the confirmed external-link flow instead of navigating. | `src/main/harden.ts` (`hardenWebContents`), `src/main/main.ts`, `src/renderer/renderer.ts` | `test/harden.test.ts`, `test/policy.test.ts`; self-check "navigation blocked" |
+| 14 | Disable or limit creation of new windows | Pass | `setWindowOpenHandler` returns `{ action: 'deny' }` for every URL on every WebContents. A denied `http(s)` URL is passed to the confirmation step (item 15) and is never opened in an Electron window. | `src/main/harden.ts` | `test/harden.test.ts`; self-check "window.open denied and routed to confirmation" |
+| 15 | Do not use `shell.openExternal` with untrusted content | Pass | `shell.openExternal` is called from one place, after (a) a scheme filter that allows only `http:` and `https:` URLs with a host, no credentials, no whitespace, control characters or backslashes, and at most 2,048 characters; (b) a dialog that shows the exact URL and defaults to Cancel; (c) a second filter pass on the confirmed string. Only one dialog can be open at a time. `file:`, `javascript:`, `ms-*`, `search-ms:`, UNC and other handler URLs are refused before any prompt. | `src/shared/ipc-contract.ts` (`parseExternalUrl`), `src/main/external-links.ts`, `src/main/main.ts` | `test/ipc-contract.test.ts`, `test/external-links.test.ts`, `test/ipc-handlers.test.ts`; self-check "non-http external link refused" |
+| 16 | Use a current version of Electron | Pass | Electron 45.8.2, the current stable major on 2026-12-24 (supported lines: 45, 44, 43). See the upgrade plan below. | `package.json` | `test/packaging-config.test.ts` (pins major 45 and exact versions) |
+| 17 | Validate the `sender` of all IPC messages | Pass | Every handler first checks that the message came from the **main frame** of a window the shell created, whose `senderFrame.origin` is `app://wiki` and whose URL is on `app://wiki`. Otherwise it throws one generic `IPC request rejected` error. Every argument is then validated (exact count and type); a validation failure gets the same generic error. The preload also validates results before handing them to the page. | `src/main/ipc.ts`, `src/main/policy.ts` (`isTrustedIpcSender`), `src/shared/ipc-contract.ts` | `test/ipc-handlers.test.ts` (remote, `file:`, look-alike host, port, opaque origin, mismatched origin, sub-frame, unknown window and missing frame are all rejected); self-check "IPC from an untrusted window rejected by main" |
+| 18 | Avoid `file://`; prefer a custom protocol | Pass | The renderer is served from the privileged standard scheme `app://wiki` by `protocol.handle`. The handler allows only GET and HEAD, an allowlist of file types, and paths inside the renderer bundle (traversal and encoded separators refused). The `GrantFileProtocolExtraPrivileges` fuse is off. | `src/main/renderer-protocol.ts`, `src/main/policy.ts` (`resolveRendererAsset`), `electron-builder.json` | `test/policy.test.ts`, `test/csp.test.ts` |
+| 19 | Check which fuses you can change | Pass | Set by electron-builder at package time: `RunAsNode` off, `EnableCookieEncryption` on, `EnableNodeOptionsEnvironmentVariable` off, `EnableNodeCliInspectArguments` off, `EnableEmbeddedAsarIntegrityValidation` on, `OnlyLoadAppFromAsar` on, `LoadBrowserProcessSpecificV8Snapshot` off, `GrantFileProtocolExtraPrivileges` off. `scripts/verify-fuses.mjs` reads the fuse wire back from the packaged executable and fails CI on any mismatch. | `electron-builder.json`, `scripts/verify-fuses.mjs` | `test/packaging-config.test.ts`; CI step "Verify fuses in the packaged executable" |
+| 20 | Do not expose Electron APIs to untrusted web content | Pass | The preload exposes one frozen object, `window.wiki`, with two functions: `app.getInfo()` and `shell.openExternal(url)`. The page never receives `ipcRenderer`, channel names, events or any Electron object; the preload refuses channels outside the contract. | `src/preload/preload.ts`, `src/shared/renderer-api.ts` | `test/renderer-api.test.ts`; self-check "only window.wiki API exposed" |
+
+## Other hardening
+
+- Single-instance lock; the application menu is removed in packaged builds; DevTools are off in packaged builds.
+- Renderer responses also send `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`,
+  `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+- No runtime npm dependencies: everything the app runs is bundled by esbuild from this package.
+- No signing configuration and no certificates. Builds are unsigned, per-user and need no admin rights.
+- No auto-update and no publishing (`publish: null`).
+- The Anthropic API key is not handled by this scaffold. Issue F stores it with `safeStorage` in the main
+  process; the renderer must never see it.
+
+## Runtime self-check
+
+`--self-check-output=<absolute path>.json` makes the app load its real renderer, run the probes named in the
+table above against the real session, protocol and IPC wiring, write a JSON report and exit (0 on pass).
+Every probe targets a URL that the shell blocks, so nothing leaves the machine, and the external-link
+confirmation is declined automatically so nothing is opened. CI runs it against the packaged Windows build
+on every pull request. The switch only writes that report; it adds no IPC channel and grants nothing to the
+renderer.
+
+A local run on Linux needs the Chromium SUID sandbox helper (`chrome-sandbox` owned by root with mode 4755)
+or unprivileged user namespaces; without either, Chromium refuses to start sandboxed.
+
+## Dependency audit
+
+- `npm audit --omit=dev --audit-level=high` must pass; CI runs it on every pull request. On 2026-12-24 it
+  reported 0 vulnerabilities (the package has no production dependencies).
+- The full audit (`npm audit`, including dev tools) reported 8 findings on 2026-12-24, all inside
+  `electron-builder` 26.18.0's dependency tree: 1 high (`tar` 7.5.24, fixed only in 8.x, outside the `^7`
+  range that `app-builder-lib` and `node-gyp` require) and 7 moderate (`minimatch` and `semver`, reported
+  through `app-builder-lib`, `@electron/universal`, `dmg-builder`, `electron-builder-squirrel-windows` and
+  `electron-builder`). They affect build-time tooling only, not the shipped app. `npm audit fix` does not
+  resolve them; npm's only suggestion is a semver-major downgrade to `electron-builder` 25.x, which is not
+  taken. Re-check on each `electron-builder` release.
+
+## Electron upgrade plan
+
+Electron supports the latest three majors and ships a new major about every 8 weeks. Electron 45 reaches
+end of life around 2027-04-27.
+
+- Bump the Electron major every 2 or 3 majors, and always before the pinned major leaves support
+  (that is, move off 45 no later than April 2027).
+- Take Electron patch releases within the pinned major as they ship, since they carry Chromium security fixes.
+- On every bump: re-read the security checklist for new items, re-check the fuse list in `@electron/fuses`
+  (new fuses fail closed only if added to `electron-builder.json`), and update this file and
+  `test/packaging-config.test.ts`.
