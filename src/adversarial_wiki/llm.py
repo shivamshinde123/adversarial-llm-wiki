@@ -144,8 +144,9 @@ def call(
     except anthropic.APIError as e:
         raise LLMError(f"Anthropic API request failed: {e}") from e
 
-    text_blocks = [
-        block.text for block in message.content
+    # Join every text block; skip thinking and any other non-text blocks.
+    text_blocks: list[str] = [
+        getattr(block, "text", "") for block in message.content
         if getattr(block, "type", None) == "text"
     ]
     if not text_blocks:

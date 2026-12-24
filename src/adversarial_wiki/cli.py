@@ -11,27 +11,27 @@ to Click exceptions with the messages the CLI has always shown.
 """
 
 import logging
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Iterator
 
 import click
 from dotenv import load_dotenv
 
+from adversarial_wiki.compiler import compile_wiki
 from adversarial_wiki.console import ConsoleReporter
+from adversarial_wiki.debate import run_debate
 from adversarial_wiki.errors import InvalidTopicName, WikiError
+from adversarial_wiki.lint import run_lint
+from adversarial_wiki.research import run_research
+from adversarial_wiki.sources import read_sources_from_dir
 from adversarial_wiki.utils import (
     TOPICS_DIR_ENV_VAR,
-    init_topic_dirs,
     get_topic_dir,
+    init_topic_dirs,
     require_compiled_wikis,
     require_topic_dir,
 )
-from adversarial_wiki.compiler import compile_wiki
-from adversarial_wiki.research import run_research
-from adversarial_wiki.sources import read_sources_from_dir
-from adversarial_wiki.debate import run_debate
-from adversarial_wiki.lint import run_lint
 
 load_dotenv()
 

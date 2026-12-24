@@ -27,7 +27,8 @@ Event methods (all return ``None``):
 from __future__ import annotations
 
 import threading
-from typing import Callable, Protocol, runtime_checkable
+from collections.abc import Callable
+from typing import Protocol, runtime_checkable
 
 from adversarial_wiki.errors import Cancelled
 

@@ -10,7 +10,12 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
+from adversarial_wiki.reporting import (
+    CancelToken,
+    Reporter,
+    checkpoint,
+    resolve_reporter,
+)
 
 logger = logging.getLogger(__name__)
 

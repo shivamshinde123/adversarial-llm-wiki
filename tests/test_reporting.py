@@ -16,7 +16,7 @@ from adversarial_wiki import errors
 from adversarial_wiki.cli import cli
 from adversarial_wiki.compiler import compile_wiki
 from adversarial_wiki.console import ConsoleReporter
-from adversarial_wiki.debate import run_debate, _clarifying_loop
+from adversarial_wiki.debate import _clarifying_loop, run_debate
 from adversarial_wiki.errors import Cancelled
 from adversarial_wiki.lint import run_lint
 from adversarial_wiki.reporting import (
@@ -26,7 +26,7 @@ from adversarial_wiki.reporting import (
     checkpoint,
     resolve_reporter,
 )
-from adversarial_wiki.research import run_research, _search, _fetch_sources
+from adversarial_wiki.research import _fetch_sources, _search, run_research
 from adversarial_wiki.sources import _fetch_urls
 
 LIBRARY_MODULES = ("compiler", "research", "debate", "lint", "sources", "llm")
@@ -385,10 +385,9 @@ def test_run_research_cancels_between_query_generation_and_search(mock_llm, tmp_
 
 def test_search_cancels_before_next_query():
     token = CancelToken()
+    calls: list[str] = []
 
     class FakeDDGS:
-        calls: list[str] = []
-
         def __enter__(self):
             return self
 
@@ -396,14 +395,14 @@ def test_search_cancels_before_next_query():
             return False
 
         def text(self, query, max_results=5):
-            FakeDDGS.calls.append(query)
+            calls.append(query)
             token.cancel()
             return [{"href": f"https://e.com/{query}", "title": query, "body": ""}]
 
     with patch("ddgs.DDGS", FakeDDGS), pytest.raises(Cancelled):
         _search(["q1", "q2", "q3"], reporter=NullReporter(), cancel=token)
 
-    assert FakeDDGS.calls == ["q1"]
+    assert calls == ["q1"]
 
 
 @patch("trafilatura.extract", return_value="text")
@@ -481,6 +480,7 @@ def test_cli_invalid_topic_message(in_tmp):
 
 def test_cli_missing_api_key_message(in_tmp, monkeypatch):
     import anthropic
+
     from adversarial_wiki import llm
 
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
