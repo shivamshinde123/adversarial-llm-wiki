@@ -16,6 +16,12 @@ describe('electron-builder configuration', () => {
     assert.equal(config['mac'], undefined);
   });
 
+  it('ships the bundled Python runtime outside the ASAR, at resources/python', async () => {
+    const config = await readJson('electron-builder.json');
+    assert.deepEqual(config['extraResources'], [{ from: 'resources/python', to: 'python', filter: ['**/*'] }]);
+    assert.equal(config['asarUnpack'], undefined);
+  });
+
   it('installs per user without elevation', async () => {
     const config = await readJson('electron-builder.json');
     assert.equal(config['win'].requestedExecutionLevel, 'asInvoker');

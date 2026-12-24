@@ -18,10 +18,12 @@ jobs:
   desktop:
     name: Desktop (Windows x64)
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       # Builds are unsigned; never let electron-builder look for a certificate.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # Every model and network call in tests is faked; an empty key fails fast.
+      ANTHROPIC_API_KEY: ''
     defaults:
       run:
         shell: pwsh
@@ -39,10 +41,18 @@ jobs:
           cache: npm
           cache-dependency-path: desktop/package-lock.json
 
+      - name: Set up uv (builds the bundled Python runtime)
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
       - name: Record toolchain
         run: |
           node --version
           npm --version
+          uv --version
           "Runner image: $env:ImageOS $env:ImageVersion"
 
       - name: Install from lockfile
@@ -54,8 +64,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Build bundled Python runtime (embeddable CPython 3.12 + uv.lock wheels)
+        run: npm run bundle:python
+
+      # The helper smoke unit test runs the real bundled python.exe built above.
       - name: Unit tests
-        run: node --test --test-timeout=60000 "test/**/*.test.ts"
+        run: node --test --test-timeout=300000 "test/**/*.test.ts"
 
       - name: Build bundles
         run: npm run build
@@ -66,7 +80,76 @@ jobs:
       - name: Verify fuses in the packaged executable
         run: node scripts/verify-fuses.mjs "release/win-unpacked/Adversarial Wiki.exe"
 
+      - name: Verify the packaged Python bundle matches uv.lock
+        run: uv run --no-project --python 3.12 python -I scripts/build_python_bundle.py --verify release/win-unpacked/resources/python
+
+      - name: Defender scan, signatures and size of the packaged app
+        run: |
+          $dir = New-Item -ItemType Directory -Force -Path self-check
+          $app = (Resolve-Path 'release/win-unpacked').Path
+          $bundle = Join-Path $app 'resources/python'
+          $report = [ordered]@{}
+          $manifest = Get-Content (Join-Path $bundle 'bundle-manifest.json') -Raw | ConvertFrom-Json
+          $bundleBytes = (Get-ChildItem $bundle -Recurse -File | Measure-Object Length -Sum).Sum
+          $appBytes = (Get-ChildItem $app -Recurse -File | Measure-Object Length -Sum).Sum
+          $report.size = [ordered]@{
+            pythonBundleBytes = $bundleBytes
+            pythonBundleFiles = (Get-ChildItem $bundle -Recurse -File).Count
+            unpackedAppBytes = $appBytes
+            python = $manifest.python
+            bytecode = $manifest.bytecode
+          }
+          $sig = Get-AuthenticodeSignature (Join-Path $bundle 'python.exe')
+          $report.pythonExeSignature = [ordered]@{
+            status = "$($sig.Status)"
+            signer = "$($sig.SignerCertificate.Subject)"
+            issuer = "$($sig.SignerCertificate.Issuer)"
+            timestamp = "$($sig.TimeStamperCertificate.Subject)"
+          }
+          $binaries = Get-ChildItem $bundle -Recurse -File -Include *.exe, *.dll, *.pyd
+          $signatures = $binaries | ForEach-Object { [pscustomobject]@{ file = $_.FullName.Substring($bundle.Length + 1); status = "$((Get-AuthenticodeSignature $_.FullName).Status)" } }
+          $report.bundleBinaries = [ordered]@{
+            total = $signatures.Count
+            valid = @($signatures | Where-Object status -eq 'Valid').Count
+            notSigned = @($signatures | Where-Object status -ne 'Valid' | ForEach-Object file)
+          }
+          $status = Get-MpComputerStatus -ErrorAction SilentlyContinue
+          $report.defender = if ($status) {
+            [ordered]@{
+              amServiceEnabled = $status.AMServiceEnabled
+              antivirusEnabled = $status.AntivirusEnabled
+              realTimeProtectionEnabled = $status.RealTimeProtectionEnabled
+              signatureVersion = $status.AntivirusSignatureVersion
+              engineVersion = $status.AMEngineVersion
+            }
+          } else { 'Get-MpComputerStatus unavailable' }
+          $mpcmd = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+          $threats = $false
+          if (Test-Path $mpcmd) {
+            $out = & $mpcmd -Scan -ScanType 3 -File $app -DisableRemediation 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $report.scan = [ordered]@{ target = 'release/win-unpacked (app and Python bundle)'; exitCode = $code; output = $out.Trim() }
+            # MpCmdRun: 0 = no threats, 2 = threats found; anything else means the scan did not complete.
+            $threats = $code -eq 2
+          } else {
+            $report.scan = 'MpCmdRun.exe not found'
+          }
+          $report.detections = @(Get-MpThreatDetection -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ThreatID) $($_.Resources -join ', ')" })
+          $json = $report | ConvertTo-Json -Depth 6
+          Set-Content -Path (Join-Path $dir.FullName 'python-bundle-report.json') -Value $json
+          $json
+          @(
+            '### Python bundle'
+            "- Python $($manifest.python), bytecode $($manifest.bytecode): $([math]::Round($bundleBytes / 1MB, 1)) MiB in $($report.size.pythonBundleFiles) files; unpacked app $([math]::Round($appBytes / 1MB, 1)) MiB"
+            "- python.exe signature: $($report.pythonExeSignature.status) ($($report.pythonExeSignature.signer))"
+            "- Bundle binaries with a valid signature: $($report.bundleBinaries.valid) of $($report.bundleBinaries.total)"
+            "- Defender scan exit code: $(if ($report.scan -is [string]) { $report.scan } else { $report.scan.exitCode }); detections: $($report.detections.Count)"
+          ) -join "`n" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          if ($threats) { throw 'Windows Defender reported a threat in the packaged app' }
+
       - name: Runtime security self-check (packaged app)
+        env:
+          ADVERSARIAL_WIKI_CI_TEST_HOOKS: '1'
         run: |
           $dir = New-Item -ItemType Directory -Force -Path self-check
           $report = Join-Path $dir.FullName 'report.json'
@@ -79,6 +162,49 @@ jobs:
           }
           if (Test-Path $report) { Get-Content $report } else { Write-Host 'No report written' }
           if ($process.ExitCode -ne 0) { throw "Self-check failed with exit code $($process.ExitCode)" }
+
+      - name: Helper smoke test in fake mode, with no Python on PATH (packaged app)
+        env:
+          ADVERSARIAL_WIKI_CI_TEST_HOOKS: '1'
+        run: |
+          # Hide every Python (and the Store alias) so only the bundled runtime can run.
+          $env:PATH = (($env:PATH -split ';') | Where-Object {
+            $_ -and ($_ -notmatch 'WindowsApps') -and -not (
+              (Test-Path (Join-Path $_ 'python.exe')) -or (Test-Path (Join-Path $_ 'python3.exe')) -or (Test-Path (Join-Path $_ 'py.exe')))
+          }) -join ';'
+          Remove-Item Env:PYTHONHOME, Env:PYTHONPATH -ErrorAction SilentlyContinue
+          $found = Get-Command python, python3, py -ErrorAction SilentlyContinue
+          if ($found) { $found | Format-Table Name, Source; throw 'A Python is still on PATH' }
+          Write-Host 'No python, python3 or py on PATH.'
+
+          $dir = New-Item -ItemType Directory -Force -Path self-check
+          $report = Join-Path $dir.FullName 'helper-smoke.json'
+          $exe = Resolve-Path 'release/win-unpacked/Adversarial Wiki.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList "--helper-smoke-output=$report" -PassThru
+          $null = $process.Handle  # keeps ExitCode available after exit
+          if (-not $process.WaitForExit(300000)) {
+            $process.Kill()
+            throw 'Helper smoke test timed out'
+          }
+          if (-not (Test-Path $report)) { throw "No smoke report written (exit code $($process.ExitCode))" }
+          $smoke = Get-Content $report -Raw | ConvertFrom-Json
+          Get-Content $report
+          @(
+            '### Helper smoke test (fake mode, packaged app)'
+            "- Result: $(if ($smoke.pass) { 'pass' } else { 'FAIL' })"
+            "- Handshake: default launch $($smoke.defaultStartMs) ms; fake-mode cold start $($smoke.coldStartMs) ms (imports the model, search and fetch libraries); restart after crash $($smoke.restartMs) ms"
+            ($smoke.steps | ForEach-Object { "- $(if ($_.pass) { 'pass' } else { 'FAIL' }): $($_.name) ($($_.ms) ms)" })
+          ) -join "`n" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+          if ($process.ExitCode -ne 0) { throw "Helper smoke test failed with exit code $($process.ExitCode)" }
+
+      - name: No helper process left after the app exits
+        run: |
+          Start-Sleep -Seconds 2
+          $bundle = (Resolve-Path 'release/win-unpacked/resources/python').Path
+          $left = Get-Process python, pythonw -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path.StartsWith($bundle, [System.StringComparison]::OrdinalIgnoreCase) }
+          if ($left) { $left | Format-Table Id, Path; throw 'A bundled Python process outlived the app' }
+          Write-Host 'No bundled Python process is running.'
 
       - name: Upload self-check report
         if: always()

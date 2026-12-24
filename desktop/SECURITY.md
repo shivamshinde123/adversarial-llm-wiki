@@ -45,17 +45,72 @@ and update this file in the same pull request.
 - No runtime npm dependencies: everything the app runs is bundled by esbuild from this package.
 - No signing configuration and no certificates. Builds are unsigned, per-user and need no admin rights.
 - No auto-update and no publishing (`publish: null`).
-- The Anthropic API key is not handled by this scaffold. Issue F stores it with `safeStorage` in the main
-  process; the renderer must never see it.
+- The Anthropic API key is not stored by the app yet. Issue F stores it with `safeStorage` in the main
+  process; the renderer must never see it, and it reaches the helper only as described below.
 
-## Runtime self-check
+## Bundled Python helper
+
+The main process runs the Python core as a child process (`src/main/helper-process.ts`) and is its only
+client. The renderer cannot reach it: no IPC channel exposes it yet, and later channels must go through
+validated main-process handlers.
+
+- **Runtime:** the official Windows embeddable CPython 3.12.10 x64 zip, checked against a pinned SHA-256
+  (its MD5 matches python.org's release page), plus the locked dependencies, built by
+  `scripts/build_python_bundle.py` into `resources/python/` and shipped outside the ASAR. `python312._pth`
+  fixes `sys.path` to the standard-library zip, the runtime folder and `Lib\site-packages`, and never imports
+  `site`. A `._pth` file also makes Python ignore `PYTHONPATH` and `PYTHONHOME`.
+- **Dependencies:** installed from `uv export` of `uv.lock` with `--require-hashes`, `--only-binary :all:` and
+  `--no-deps`, so nothing is resolved at build time. The build fails unless the installed distributions match
+  the lock exactly (names and versions, for Windows and CPython 3.12) and `numpy` and `rank-bm25` are absent.
+  CI re-checks the copy inside the packaged app with `--verify`.
+- **Spawn:** `python.exe -I -m adversarial_wiki.server` by absolute path inside `resources/python`, with
+  `shell: false`, a hidden console window and fixed arguments. `-I` ignores `PYTHON*` variables and the user
+  site folder. The environment is built from an allowlist (system folders, temp, profile and proxy
+  variables) with `PATH` set to `System32` only: no `ANTHROPIC_*`, no `ADVERSARIAL_WIKI_*`, no `PYTHON*`, and
+  no other Python can be picked up. `ADVERSARIAL_WIKI_DEV_PYTHON` points development builds at a virtualenv
+  and is ignored by packaged builds.
+- **API key:** never in argv or the environment. It is sent in a `configure` request on the helper's stdin,
+  which the helper keeps in memory and redacts from everything it writes (`docs/sidecar-protocol.md`).
+  `configure` is replayed after every restart.
+- **No network surface:** the helper talks over its stdin and stdout only; it opens no port.
+- **Lifecycle:** a crash rejects the requests in flight and restarts the helper with exponential backoff
+  (0.5 s doubling to 30 s) and gives up when 6 restarts in a row fail; a missing runtime or a protocol mismatch
+  fails at once. A cancelled job gets 5 s to stop before the helper is killed and restarted. Quitting waits
+  for the helper to exit after its stdin closes (5 s, then it is killed), and a last-resort kill runs on
+  process exit. The helper also exits by itself when its stdin closes, so it does not outlive a main process
+  that dies.
+- **Unsigned-build caveats:** `python.exe` and the CPython DLLs carry the PSF's Authenticode signature, but
+  the third-party wheels' `.pyd` files and the app itself are unsigned. Defender ML heuristics may flag
+  unsigned code, and Windows 11 Smart App Control can block unsigned apps outright. CI records the Defender
+  scan, signatures and sizes of the packaged app on every run (`python-bundle-report.json` in the
+  `desktop-self-check-*` artifact) and fails if Defender reports a threat.
+
+## CI test switches
+
+Two switches put the app in a test mode. Both are **ignored unless the environment also sets
+`ADVERSARIAL_WIKI_CI_TEST_HOOKS=1`**, which only the CI workflow does, so a packaged app launched by a
+shortcut, a file association or another program with these arguments starts normally. Given both at once,
+the app also starts normally. The report path must be an absolute `.json` path that does not exist yet:
+reports are opened with `wx` and never overwrite a file (`src/main/test-hooks.ts`).
+
+### Runtime self-check
 
 `--self-check-output=<absolute path>.json` makes the app load its real renderer, run the probes named in the
 table above against the real session, protocol and IPC wiring, write a JSON report and exit (0 on pass).
 Every probe targets a URL that the shell blocks, so nothing leaves the machine, and the external-link
 confirmation is declined automatically so nothing is opened. CI runs it against the packaged Windows build
 on every pull request. The switch only writes that report; it adds no IPC channel and grants nothing to the
-renderer.
+renderer. The helper starts as in a normal launch and is stopped before the app exits.
+
+### Helper smoke test
+
+`--helper-smoke-output=<absolute path>.json` opens no window. It starts the helper in **fake mode**
+(`--fake`: canned model answers, made-up search results and fetches, so nothing leaves the machine and
+nothing is billed) with a placeholder key sent through `configure`, then runs an auto compile, a debate,
+lint, a cooperative cancel, a crash and restart, and a stop, and records the handshake times. It also starts
+the helper once exactly as a normal launch does and checks that fake mode is off. Fake mode is never used
+outside this switch. CI runs it against the packaged app with every Python removed from `PATH`, then checks
+that no bundled Python process is left running.
 
 A local run on Linux needs the Chromium SUID sandbox helper (`chrome-sandbox` owned by root with mode 4755)
 or unprivileged user namespaces; without either, Chromium refuses to start sandboxed.

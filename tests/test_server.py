@@ -230,16 +230,68 @@ def _pyproject_version() -> str:
 def test_hello_returns_protocol_and_package_version(spawn):
     sc = spawn(fake=False)
     response = sc.call("hello")
-    assert response == {"id": 1, "result": {"protocol": 1, "version": _pyproject_version()}}
+    assert response == {"id": 1, "result": {"protocol": 1, "version": _pyproject_version(), "fake": False}}
     assert sc.close() == 0
     assert_protocol_only(sc.stdout)
 
 
 def test_serve_stdio_cli_entry_point_speaks_the_protocol(spawn):
     sc = spawn(argv=["-c", "from adversarial_wiki.cli import cli; cli()", "serve", "--stdio"])
-    assert sc.result("hello") == {"protocol": 1, "version": _pyproject_version()}
+    assert sc.result("hello") == {"protocol": 1, "version": _pyproject_version(), "fake": False}
     assert sc.close() == 0
     assert_protocol_only(sc.stdout)
+
+
+def test_fake_mode_runs_compile_debate_and_lint_offline(spawn, topics_dir):
+    # The packaged app's smoke test runs exactly this: the real server with
+    # --fake, a placeholder key through configure, and no network at all.
+    sc = spawn(argv=["-m", "adversarial_wiki.server", "--fake", "-vv"])
+    assert sc.result("hello") == {"protocol": 1, "version": _pyproject_version(), "fake": True}
+    _configure(sc, topics_dir, key="fake-mode-placeholder-key-000")
+    sc.result("topics.create", {"topic": "smoke", "mode": "auto"})
+    compiled = sc.wait(sc.send("compile.start", {"topic": "smoke", "mode": "auto"}))["result"]
+    assert compiled["sides"] == {"pro": "compiled", "con": "compiled"}
+    pages = sc.result("topics.get", {"topic": "smoke"})["sides"]["pro"]["pages"]
+    assert "index.md" in pages and "alpha-concept.md" in pages
+    debate = sc.wait(sc.send("debate.start", {"topic": "smoke", "question": "Is it worth it?"}))["result"]
+    assert debate["debate"]["pro_argument"] == "Pro argues from [[alpha-concept]]."
+    assert sc.result("lint.run", {"topic": "smoke"})["sides"]["pro"]["issues"] is not None
+    assert sc.close() == 0
+    assert "FAKE MODE" in sc.stderr
+    assert "fake-mode-placeholder-key-000" not in sc.stderr
+    assert_protocol_only(sc.stdout)
+
+
+def test_fake_mode_cancel_stops_a_slow_fake_call(spawn, topics_dir):
+    sc = spawn(argv=["-m", "adversarial_wiki.server", "--fake", "--fake-delay", "5"])
+    _configure(sc, topics_dir, key="fake-mode-placeholder-key-000")
+    job = sc.send("compile.start", {"topic": "slow", "mode": "auto"})
+    sc.wait_event(job, "stage")
+    started = time.monotonic()
+    assert sc.result("job.cancel", {"job": job}) == {"job": job, "cancelling": True}
+    assert sc.wait(job)["error"]["code"] == "cancelled"
+    assert time.monotonic() - started < 5
+    assert sc.close() == 0
+
+
+@pytest.mark.parametrize("argv", [
+    ["--fake-delay", "1"],              # delay without fake mode
+    ["--fake", "--fake-delay", "61"],    # out of range
+    ["--fake", "--fake-delay", "nan"],
+])
+def test_fake_delay_is_checked(argv):
+    proc = subprocess.run(
+        [sys.executable, "-I", "-m", "adversarial_wiki.server", *argv],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT,
+    )
+    assert proc.returncode == 2
+    assert proc.stdout == b""
+
+
+def test_fake_mode_is_off_by_default(tmp_path):
+    srv, out = _in_process(tmp_path)
+    srv.handle_line(b'{"id": 1, "method": "hello"}')
+    assert out.messages()[-1]["result"]["fake"] is False
 
 
 def test_serve_without_stdio_is_a_usage_error():
