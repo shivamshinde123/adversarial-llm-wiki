@@ -1,0 +1,42 @@
+{
+  "appId": "io.github.shivamshinde123.adversarialwiki",
+  "productName": "Adversarial Wiki",
+  "copyright": "Copyright (c) 2026 Shivam Dattatray Shinde",
+  "directories": {
+    "output": "release"
+  },
+  "files": ["dist/**/*", "package.json"],
+  "asar": true,
+  "npmRebuild": false,
+  "publish": null,
+  "electronFuses": {
+    "runAsNode": false,
+    "enableCookieEncryption": true,
+    "enableNodeOptionsEnvironmentVariable": false,
+    "enableNodeCliInspectArguments": false,
+    "enableEmbeddedAsarIntegrityValidation": true,
+    "onlyLoadAppFromAsar": true,
+    "loadBrowserProcessSpecificV8Snapshot": false,
+    "grantFileProtocolExtraPrivileges": false
+  },
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "requestedExecutionLevel": "asInvoker",
+    "signAndEditExecutable": true,
+    "artifactName": "adversarial-wiki-${version}-win-${arch}-setup.${ext}"
+  },
+  "nsis": {
+    "oneClick": true,
+    "perMachine": false,
+    "allowElevation": false,
+    "runAfterFinish": false,
+    "createDesktopShortcut": false,
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": false,
+    "differentialPackage": false,
+    "warningsAsErrors": true
+  },
+  "linux": {
+    "target": ["dir"]
+  }
+}
