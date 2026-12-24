@@ -6,6 +6,7 @@
  */
 import { app, type BrowserWindow, type Session } from 'electron';
 import { writeFile } from 'node:fs/promises';
+import { IPC_REJECTED_MESSAGE } from './ipc.ts';
 import { CONTENT_SECURITY_POLICY, RENDERER_ENTRY_URL } from './policy.ts';
 
 export interface SelfCheckResult {
@@ -21,6 +22,8 @@ export interface SelfCheckContext {
   readonly confirmRequests: readonly string[];
   /** URLs handed to the OS; must stay empty because self-check declines every prompt. */
   readonly openedUrls: readonly string[];
+  /** Opens the bundled renderer, with the same preload, in a window the shell does not trust. */
+  readonly createUntrustedWindow: () => BrowserWindow;
 }
 
 /** Example blocked targets. Nothing is sent: CSP and the request filter stop them first. */
@@ -79,6 +82,27 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
   await attempt('trusted IPC round trip', async () => {
     const info = await evaluate<Record<string, unknown>>(window, 'window.wiki.app.getInfo()');
     record('trusted IPC round trip', info['name'] !== undefined && info['ipcContractVersion'] === 1, info);
+  });
+
+  await attempt('IPC from an untrusted window rejected by main', async () => {
+    const untrusted = ctx.createUntrustedWindow();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        untrusted.webContents.once('did-finish-load', () => resolve());
+        untrusted.webContents.once('did-fail-load', (_e, code, description) => reject(new Error(`${code} ${description}`)));
+      });
+      const outcome = await evaluate<string>(
+        untrusted,
+        `window.wiki.app.getInfo().then(() => 'answered', (e) => 'rejected: ' + e.message)`,
+      );
+      record(
+        'IPC from an untrusted window rejected by main',
+        outcome.startsWith('rejected') && outcome.includes(IPC_REJECTED_MESSAGE),
+        outcome,
+      );
+    } finally {
+      untrusted.destroy();
+    }
   });
 
   await attempt('non-http external link refused', async () => {

@@ -97,7 +97,18 @@ function createMainWindow(): BrowserWindow {
 async function selfCheckAndQuit(window: BrowserWindow, output: string): Promise<void> {
   let pass = false;
   try {
-    const results = await runSelfCheck({ window, session: session.defaultSession, confirmRequests, openedUrls });
+    const results = await runSelfCheck({
+      window,
+      session: session.defaultSession,
+      confirmRequests,
+      openedUrls,
+      createUntrustedWindow: () => {
+        // Same preload and preferences, but never added to trustedWebContentsIds.
+        const untrusted = new BrowserWindow({ show: false, webPreferences: secureWebPreferences(preloadPath, false) });
+        void untrusted.loadURL(RENDERER_ENTRY_URL);
+        return untrusted;
+      },
+    });
     pass = await writeSelfCheckReport(output, results);
   } catch (error) {
     console.error('[self-check] failed', error);
