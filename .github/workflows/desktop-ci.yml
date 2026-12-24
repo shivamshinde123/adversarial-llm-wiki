@@ -1,0 +1,90 @@
+name: Desktop CI
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    name: Desktop (Windows x64)
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      # Builds are unsigned; never let electron-builder look for a certificate.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from desktop/.nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Record toolchain
+        run: |
+          node --version
+          npm --version
+          "Runner image: $env:ImageOS $env:ImageVersion"
+
+      - name: Install from lockfile
+        run: npm ci
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: node --test --test-timeout=60000 "test/**/*.test.ts"
+
+      - name: Build bundles
+        run: npm run build
+
+      - name: Package unpacked Windows x64 app (publishing disabled)
+        run: npx electron-builder --win dir --x64 --publish never
+
+      - name: Verify fuses in the packaged executable
+        run: node scripts/verify-fuses.mjs "release/win-unpacked/Adversarial Wiki.exe"
+
+      - name: Runtime security self-check (packaged app)
+        run: |
+          $dir = New-Item -ItemType Directory -Force -Path self-check
+          $report = Join-Path $dir.FullName 'report.json'
+          $exe = Resolve-Path 'release/win-unpacked/Adversarial Wiki.exe'
+          $process = Start-Process -FilePath $exe -ArgumentList "--self-check-output=$report" -PassThru
+          $null = $process.Handle  # keeps ExitCode available after exit
+          if (-not $process.WaitForExit(120000)) {
+            $process.Kill()
+            throw 'Self-check timed out'
+          }
+          if (Test-Path $report) { Get-Content $report } else { Write-Host 'No report written' }
+          if ($process.ExitCode -ne 0) { throw "Self-check failed with exit code $($process.ExitCode)" }
+
+      - name: Upload self-check report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-self-check-${{ github.run_id }}
+          path: desktop/self-check/
+          if-no-files-found: ignore
+          retention-days: 14
