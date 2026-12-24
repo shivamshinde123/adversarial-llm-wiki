@@ -217,6 +217,10 @@ In **manual mode**, supported source formats are `.md`, `.txt`, and `.url` (one 
 
 In **auto mode**, the tool generates search queries via LLM, searches via DuckDuckGo (no API key needed), fetches full page content via trafilatura, and compiles directly. No raw files are saved.
 
+Compiles are **all-or-nothing per side**. Each side is built in `wiki/<side>.staging/` and replaces `wiki/<side>/` only when every step has succeeded, so a failed or interrupted compile leaves the previous wiki as it was, and a recompile no longer leaves pages from earlier runs behind. If Windows reports that a file in the wiki is in use (an editor such as Obsidian, a file browser or a virus scanner), the swap is retried for a few seconds; if it still fails, the old wiki is kept, the new build stays in `wiki/<side>.staging/`, and the error says what to close.
+
+Only one compile of a topic can run at a time, whether it comes from the CLI or the desktop app. A second one stops at once with a message naming the process that holds `topics/<topic>/.compile.lock`. The lock is released automatically when that process exits, even if it crashed; if a compile is genuinely stuck, stop it, or delete the lock file as the message says.
+
 ### `debate`
 
 Asks a question against the compiled wikis and runs the full debate pipeline.
@@ -237,7 +241,9 @@ The pipeline makes **5 LLM calls** per debate:
 
 After the debate is printed, an **interactive loop** begins. You answer the clarifying questions; the LLM generates 3 new, deeper questions grounded in your answers and the wiki. Type `stop` or press Enter to exit. Every round is appended to `output.md` — nothing is overwritten.
 
-Output is saved to `topics/[topic]/debates/[question-slug]/output.md`.
+Output is saved to `topics/[topic]/debates/[question-slug]/output.md`. Asking the same question again starts a new debate in `[question-slug]-2/` (then `-3`, and so on), so an earlier debate is never overwritten.
+
+Next to each `output.md`, a `state.json` records the arguments, the wiki articles they were built from and every answered round, so a debate can be resumed later, for example by the desktop app after a restart. Debates saved before `state.json` existed keep working as files but cannot be resumed.
 
 ### `lint`
 
@@ -344,8 +350,10 @@ topics/[topic-name]/
       [concept].md
       log.md
   debates/
-    [question-slug]/
+    [question-slug]/      ← -2, -3, ... when a question is asked again
       output.md
+      state.json          ← lets the debate be resumed
+  .compile.lock           ← held while a compile runs (empty otherwise)
 ```
 
 **Auto mode** (no `raw/` folder):
@@ -363,8 +371,10 @@ topics/[topic-name]/
       [concept].md
       log.md
   debates/
-    [question-slug]/
+    [question-slug]/      ← -2, -3, ... when a question is asked again
       output.md
+      state.json          ← lets the debate be resumed
+  .compile.lock           ← held while a compile runs (empty otherwise)
 ```
 
 Each wiki folder opens as a navigable graph in [Obsidian](https://obsidian.md) — all concept pages use `[[wiki-links]]` syntax with YAML frontmatter aliases.

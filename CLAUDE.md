@@ -78,6 +78,14 @@ After the initial debate output, the system enters a loop:
 - LLM generates 3 new questions grounded in wiki knowledge + user's answers so far
 - Loop continues until user types `stop` or `exit`
 - Every round is appended — nothing is ever overwritten
+- Re-asking a question creates `debates/[question-slug]-2/` (then `-3`, ...) instead of replacing the earlier debate
+- `state.json` beside `output.md` makes a debate resumable: `start_debate()` / `answer_round()` / `load_debate()` in `debate.py`; the CLI loop takes each round through the same code
+
+### Safe writes
+
+- `compile_wiki` and `run_research` build each side in `wiki/<side>.staging/` and swap it in only on success (`fsops.staged_dir`); a failed or cancelled compile leaves the previous wiki intact and stale pages are dropped
+- Renames retry with backoff on Windows sharing violations (`fsops.retry_os`)
+- `topics/<topic>/.compile.lock` (`locking.topic_lock`) is an OS file lock held for the whole compile; a second compile fails fast with `TopicLocked`, and a lock left by a crashed process is taken over with a warning
 
 ### Output Format (`debates/[question-slug]/output.md`)
 
