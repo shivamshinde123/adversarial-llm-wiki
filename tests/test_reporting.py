@@ -206,8 +206,9 @@ def test_run_research_emits_stages_in_order(mock_llm, mock_search, mock_fetch, t
     )
     rec = RecordingReporter()
 
-    run_research("t", None, None, tmp_path, reporter=rec)
+    outcomes = run_research("t", None, None, tmp_path, reporter=rec)
 
+    assert outcomes == {"pro": "compiled", "con": "no_search_results"}
     non_progress = [e for e in rec.events if e[0] != "progress"]
     assert non_progress == [
         ("stage", "queries", "pro", "Generating search queries..."),
@@ -540,3 +541,14 @@ def test_trafilatura_import_adds_no_warning_to_stderr():
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == "ok"
     assert "SOCKS support" not in result.stderr
+
+
+@patch("adversarial_wiki.research._fetch_sources", return_value=([], []))
+@patch("adversarial_wiki.research._search")
+@patch("adversarial_wiki.llm.call", side_effect=['["pro q"]', '["con q"]'])
+def test_run_research_reports_sides_with_no_fetchable_content(mock_llm, mock_search, mock_fetch, tmp_path):
+    mock_search.return_value = [{"url": "https://e.com/a", "title": "A", "snippet": "", "query": "q"}]
+
+    outcomes = run_research("t", None, None, tmp_path, reporter=NullReporter())
+
+    assert outcomes == {"pro": "no_content", "con": "no_content"}

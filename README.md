@@ -264,6 +264,16 @@ Checks per side:
 | `sources.json` valid; all `used_in` entries point to real files | auto only |
 | All article frontmatter has `mode` and `compiled` fields | auto only |
 
+### `serve`
+
+Runs the helper process the desktop app talks to. It reads newline-delimited JSON requests on stdin and writes responses and progress events on stdout. It opens no network port. You do not run it yourself; the desktop app starts it.
+
+```bash
+adversarial-wiki serve --stdio      # same as: python -m adversarial_wiki.server
+```
+
+The helper takes the API key only from the app's `configure` message and ignores `ANTHROPIC_API_KEY` and `.env`. The full protocol is in [`docs/sidecar-protocol.md`](docs/sidecar-protocol.md).
+
 ---
 
 ## Output format

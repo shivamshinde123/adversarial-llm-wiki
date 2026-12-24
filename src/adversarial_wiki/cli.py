@@ -167,3 +167,18 @@ def lint(topic, topics_dir):
     except NotImplementedError:
         raise click.ClickException("The lint command is not implemented yet (coming in Stage 6).")
     raise SystemExit(0 if passed else 1)
+
+
+@cli.command()
+@click.option(
+    "--stdio", is_flag=True,
+    help="Speak newline-delimited JSON on stdin and stdout (the only transport).",
+)
+@click.pass_context
+def serve(ctx, stdio):
+    """Run the desktop app's helper process (see docs/sidecar-protocol.md)."""
+    if not stdio:
+        raise click.UsageError("Specify --stdio; it is the only supported transport.")
+    from adversarial_wiki import server
+
+    raise SystemExit(server.run(verbosity=ctx.find_root().params.get("verbosity", 0)))

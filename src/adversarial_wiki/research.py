@@ -30,6 +30,13 @@ from adversarial_wiki.utils import extract_json
 
 logger = logging.getLogger(__name__)
 
+#: ``run_research`` outcome: the side's wiki was rebuilt.
+SIDE_COMPILED = "compiled"
+#: ``run_research`` outcome: every search query returned nothing.
+SIDE_NO_SEARCH_RESULTS = "no_search_results"
+#: ``run_research`` outcome: results were found but none could be fetched.
+SIDE_NO_CONTENT = "no_content"
+
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -43,7 +50,7 @@ def run_research(
     *,
     reporter: Reporter | None = None,
     cancel: CancelToken | None = None,
-) -> None:
+) -> dict[str, str]:
     """Search the web for both stances and compile wikis directly.
 
     Three steps per side:
@@ -67,13 +74,22 @@ def run_research(
     directory and replace ``wiki/<side>/`` only when both are written. The
     per-topic lock is held for the whole run.
 
+    Returns:
+        The outcome for each side, keyed ``"pro"`` and ``"con"``: one of
+        :data:`SIDE_COMPILED`, :data:`SIDE_NO_SEARCH_RESULTS` (the search
+        returned nothing, so that side's wiki was left as it was) or
+        :data:`SIDE_NO_CONTENT` (no result could be fetched). The CLI
+        ignores it; the desktop helper reports it.
+
     Raises:
         Cancelled: If ``cancel`` is set at a checkpoint.
         TopicLocked: If another process is compiling this topic.
     """
     reporter = resolve_reporter(reporter)
     with topic_lock(topic_dir, reporter=reporter):
-        _run_research(topic, pro_stance, con_stance, topic_dir, reporter=reporter, cancel=cancel)
+        return _run_research(
+            topic, pro_stance, con_stance, topic_dir, reporter=reporter, cancel=cancel,
+        )
 
 
 def _run_research(
@@ -84,8 +100,9 @@ def _run_research(
     *,
     reporter: Reporter,
     cancel: CancelToken | None,
-) -> None:
+) -> dict[str, str]:
     """Body of :func:`run_research`, run while holding the topic lock."""
+    outcomes: dict[str, str] = {}
     pro_desc = pro_stance or f"arguments in favour of {topic}"
     con_desc = con_stance or f"arguments against {topic}"
 
@@ -99,6 +116,7 @@ def _run_research(
         logger.info("[%s] search returned %d results", side, len(search_results))
         if not search_results:
             reporter.warning("no search results found.", side=side)
+            outcomes[side] = SIDE_NO_SEARCH_RESULTS
             continue
 
         reporter.stage("fetch", f"Fetching {len(search_results)} sources...", side=side)
@@ -109,6 +127,7 @@ def _run_research(
 
         if not sources:
             reporter.warning("could not fetch any source content.", side=side)
+            outcomes[side] = SIDE_NO_CONTENT
             continue
 
         reporter.stage("compile", f"Compiling wiki from {len(sources)} source(s)...", side=side)
@@ -121,6 +140,8 @@ def _run_research(
             )
             _write_sources_json(topic, side, source_records, topic_dir, wiki_dir=staging)
         reporter.stage("done", "Done.", side=side)
+        outcomes[side] = SIDE_COMPILED
+    return outcomes
 
 
 # ---------------------------------------------------------------------------

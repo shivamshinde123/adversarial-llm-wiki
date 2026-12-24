@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from adversarial_wiki.lint import (
+    lint_topic,
     run_lint,
     _lint_side,
     _check_broken_links,
@@ -289,3 +290,17 @@ def test_run_lint_returns_false_when_con_has_issues(tmp_path):
     _make_wiki(tmp_path, side="pro")
     # con: missing wiki dir entirely
     assert run_lint("test", tmp_path) is False
+
+
+def test_lint_topic_returns_issues_per_side_without_reporting(tmp_path, capsys):
+    (tmp_path / "wiki" / "pro").mkdir(parents=True)
+    (tmp_path / "wiki" / "pro" / "index.md").write_text("# Index\n\n[[alpha]]\n", encoding="utf-8")
+    (tmp_path / "wiki" / "pro" / "alpha.md").write_text("# Alpha\n\nSee [[missing]].\n", encoding="utf-8")
+
+    result = lint_topic(tmp_path)
+
+    assert list(result) == ["pro", "con"]
+    assert result["pro"] == _lint_side("pro", tmp_path / "wiki" / "pro")
+    assert any("missing" in issue for issue in result["pro"])
+    assert result["con"] == ["wiki/con/ does not exist"]
+    assert capsys.readouterr().out == ""

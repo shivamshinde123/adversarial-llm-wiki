@@ -42,18 +42,34 @@ def run_lint(topic: str, topic_dir, *, reporter: Reporter | None = None) -> bool
         True if all checks pass, False if any issues found.
     """
     reporter = resolve_reporter(reporter)
-    topic_dir = Path(topic_dir)
     all_passed = True
 
-    for side in ("pro", "con"):
-        wiki_dir = topic_dir / "wiki" / side
-        issues = _lint_side(side, wiki_dir)
+    for side, issues in lint_topic(topic_dir).items():
         _print_report(side, issues, reporter=reporter)
-        logger.info("lint side=%s issues=%d", side, len(issues))
         if issues:
             all_passed = False
 
     return all_passed
+
+
+def lint_topic(topic_dir) -> dict[str, list[str]]:
+    """Run the :func:`run_lint` checks and return the issues without reporting.
+
+    Args:
+        topic_dir: Path to the topic root directory.
+
+    Returns:
+        ``{"pro": [...], "con": [...]}``: the issue descriptions for each
+        side, in the order ``run_lint`` reports them. An empty list means
+        that side passed.
+    """
+    topic_dir = Path(topic_dir)
+    results: dict[str, list[str]] = {}
+    for side in ("pro", "con"):
+        issues = _lint_side(side, topic_dir / "wiki" / side)
+        logger.info("lint side=%s issues=%d", side, len(issues))
+        results[side] = issues
+    return results
 
 
 # ---------------------------------------------------------------------------
