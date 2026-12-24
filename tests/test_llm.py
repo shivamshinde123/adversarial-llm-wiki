@@ -282,3 +282,36 @@ def test_cancelled_while_streaming_raises(api):
 def test_uncancelled_token_returns_text(api):
     api.body = _message_stream([{"type": "text", "text": "a"}, {"type": "text", "text": "b"}])
     assert llm.call("sys", "user", cancel=CancelToken()) == "ab"
+
+
+# ---------------------------------------------------------------------------
+# check_key (Settings "Test key"; issue #27)
+# ---------------------------------------------------------------------------
+
+def test_check_key_lists_one_model_with_the_real_sdk(api):
+    api.body = json.dumps({
+        "data": [{"type": "model", "id": "claude-opus-4-6", "display_name": "Claude Opus 4.6",
+                  "created_at": "2026-01-01T00:00:00Z"}],
+        "has_more": False, "first_id": "claude-opus-4-6", "last_id": "claude-opus-4-6",
+    }).encode()
+    llm.check_key()
+    request = api.requests[-1]
+    assert request.method == "GET"
+    assert request.url.path == "/v1/models"
+    assert request.url.params["limit"] == "1"
+    assert _sent_key(request) == FAKE_KEY
+
+
+def test_check_key_wraps_a_401_with_the_sdk_error_as_cause(api):
+    api.status = 401
+    with pytest.raises(LLMError) as info:
+        llm.check_key()
+    assert isinstance(info.value.__cause__, anthropic.AuthenticationError)
+    assert len(api.requests) == 1  # not retried
+
+
+def test_check_key_without_a_key_sends_nothing(api, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    with pytest.raises(MissingApiKey):
+        llm.check_key()
+    assert api.requests == []

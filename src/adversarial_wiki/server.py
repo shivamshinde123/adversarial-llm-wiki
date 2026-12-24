@@ -558,6 +558,7 @@ class Server:
         self._methods: dict[str, Callable[[int | str, dict], Any]] = {
             "hello": self._hello,
             "configure": self._configure,
+            "key.check": self._key_check,
             "topics.list": self._topics_list,
             "topics.get": self._topics_get,
             "topics.create": self._topics_create,
@@ -784,6 +785,29 @@ class Server:
             "model": llm.get_model(),
             "topics_dir": str(get_topics_dir(self._topics_dir)),
         }
+
+    def _key_check(self, request_id: int | str, params: dict) -> object:
+        _check_params(params, {})
+        from adversarial_wiki import llm
+
+        with self._lock:
+            if self._closing:
+                raise ProtocolError(SHUTTING_DOWN, "The helper is shutting down.")
+        if self._api_key is None:
+            # Answered at once: there is nothing to send to Anthropic.
+            raise error_from_exception(MissingApiKey("no key configured"))
+
+        def run() -> None:
+            # Off the reader thread, so other requests are answered meanwhile.
+            try:
+                llm.check_key()
+            except Exception as exc:
+                self._send_error(request_id, exc)
+                return
+            self._writer.send({"id": request_id, "result": {"valid": True, "model": llm.get_model()}})
+
+        threading.Thread(target=run, name="key-check", daemon=True).start()
+        return _DEFERRED
 
     # -- methods: topics and sources ----------------------------------------
 

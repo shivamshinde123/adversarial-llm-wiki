@@ -698,6 +698,65 @@ def _in_process(tmp_path: Path) -> tuple[server.Server, _Capture]:
     return srv, out
 
 
+# ---------------------------------------------------------------------------
+# key.check (Settings "Test key"; issue #27)
+# ---------------------------------------------------------------------------
+
+def test_key_check_lists_one_model_with_the_configured_key_and_no_retries(spawn, topics_dir, tmp_path):
+    key = _fresh_key()
+    record = tmp_path / "calls.jsonl"
+    sc = spawn(env={"FAKE_RECORD": str(record)})
+    _configure(sc, topics_dir, key=key, model="claude-test-model")
+    assert sc.result("key.check") == {"valid": True, "model": "claude-test-model"}
+    assert sc.close() == 0
+    calls = [json.loads(line) for line in record.read_text().splitlines()]
+    assert calls == [{
+        "method": "models.list",
+        "params": {"limit": 1},
+        "options": {"timeout": 15.0, "max_retries": 0},
+        "key_sha256": hashlib.sha256(key.encode()).hexdigest(),
+    }]
+
+
+@pytest.mark.parametrize("mode, code, data", [
+    ("auth", "invalid_api_key", {"status": 401}),
+    ("network", "network_error", {"timeout": False}),
+    ("timeout", "network_error", {"timeout": True}),
+    ("rate", "rate_limited", {"status": 429, "retry_after": 7}),
+    ("server", "llm_error", {"status": 500}),
+])
+def test_key_check_maps_failures_and_never_echoes_the_key(spawn, topics_dir, mode, code, data):
+    key = _fresh_key()
+    sc = spawn(env={"FAKE_LLM_MODE": mode, "FAKE_STRAY_OUTPUT": "1"})
+    _configure(sc, topics_dir, key=key)
+    error = sc.error("key.check")
+    assert (error["code"], error["data"]) == (code, data)
+    assert sc.close() == 0
+    assert key.encode() not in sc.stdout
+    assert key not in sc.stderr
+
+
+def test_key_check_without_a_key_is_missing_api_key(spawn, topics_dir, tmp_path):
+    record = tmp_path / "calls.jsonl"
+    sc = spawn(env={"FAKE_RECORD": str(record)})
+    sc.result("configure", {"topics_dir": str(topics_dir)})
+    assert sc.error("key.check")["code"] == "missing_api_key"
+    # Removing the key again (null) goes back to no key.
+    _configure(sc, topics_dir)
+    sc.result("configure", {"api_key": None})
+    assert sc.error("key.check")["code"] == "missing_api_key"
+    assert sc.error("key.check", {"api_key": "sk-ant-nope-0123456789abc"})["code"] == "invalid_params"
+    assert sc.close() == 0
+    assert not record.exists()  # nothing was sent anywhere
+
+
+def test_key_check_works_in_fake_mode(spawn, topics_dir):
+    sc = spawn(argv=["-m", "adversarial_wiki.server", "--fake"])
+    _configure(sc, topics_dir, key="fake-mode-placeholder-key-000")
+    assert sc.result("key.check") == {"valid": True, "model": "claude-opus-4-6"}
+    assert sc.close() == 0
+
+
 def test_read_lines_discards_over_long_lines_and_keeps_a_final_partial_line():
     import io
 
