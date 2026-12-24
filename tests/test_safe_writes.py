@@ -353,35 +353,42 @@ def test_atomic_write_text_failure_keeps_old_file(tmp_path, monkeypatch):
 # ---------------------------------------------------------------------------
 
 _HOLDER = """
-import sys, time
+import os, sys, time
 sys.path.insert(0, sys.argv[1])
 from pathlib import Path
 from adversarial_wiki.locking import topic_lock
 with topic_lock(Path(sys.argv[2])):
-    print("ready", flush=True)
+    print("ready", os.getpid(), flush=True)
     sys.stdin.readline()
 """
 
 
-def _spawn_holder(topic_dir: Path) -> subprocess.Popen:
+def _spawn_holder(topic_dir: Path) -> tuple[subprocess.Popen, int]:
+    """Start a process that holds the topic lock; return it and the lock holder's PID.
+
+    The holder reports its own PID because ``proc.pid`` can differ from it: on
+    Windows a venv's ``python.exe`` is a launcher that runs the real
+    interpreter as a child process, and the lock records the interpreter.
+    """
     proc = subprocess.Popen(
         [sys.executable, "-c", _HOLDER, str(SRC), str(topic_dir)],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     )
     assert proc.stdout is not None
-    assert proc.stdout.readline().strip() == "ready"
-    return proc
+    tag, pid = proc.stdout.readline().split()
+    assert tag == "ready"
+    return proc, int(pid)
 
 
 def test_lock_held_by_another_process_fails_fast_naming_the_holder(tmp_path):
-    proc = _spawn_holder(tmp_path)
+    proc, holder_pid = _spawn_holder(tmp_path)
     try:
         start = time.monotonic()
         with pytest.raises(TopicLocked) as info, topic_lock(tmp_path):
             pass
         assert time.monotonic() - start < 1.0
         message = str(info.value)
-        assert f"pid {proc.pid}" in message
+        assert f"pid {holder_pid}" in message
         assert "already being compiled" in message
         assert str(tmp_path / LOCK_FILENAME) in message and "delete" in message
     finally:
@@ -397,8 +404,7 @@ def test_lock_held_by_another_process_fails_fast_naming_the_holder(tmp_path):
 
 
 def test_lock_of_a_killed_process_is_taken_over_with_a_warning(tmp_path):
-    proc = _spawn_holder(tmp_path)
-    pid = proc.pid
+    proc, pid = _spawn_holder(tmp_path)
     proc.kill()
     proc.wait(timeout=10)
 
@@ -469,7 +475,7 @@ def test_second_concurrent_cli_compile_fails_fast(tmp_path, monkeypatch):
     topic_dir = tmp_path / "topics" / "t"
     (topic_dir / "raw" / "pro").mkdir(parents=True)
     (topic_dir / "raw" / "pro" / "a.txt").write_text("text", encoding="utf-8")
-    proc = _spawn_holder(topic_dir)
+    proc, holder_pid = _spawn_holder(topic_dir)
     try:
         with patch("adversarial_wiki.llm.call") as mock_llm:
             result = CliRunner().invoke(cli, ["compile", "--topic", "t", "--manual"])
@@ -481,7 +487,7 @@ def test_second_concurrent_cli_compile_fails_fast(tmp_path, monkeypatch):
         proc.wait(timeout=10)
     assert result.exit_code == 1
     assert "Error: Topic 't' is already being compiled" in result.output
-    assert f"pid {proc.pid}" in result.output
+    assert f"pid {holder_pid}" in result.output
 
 
 def test_library_compile_refuses_while_another_thread_compiles(tmp_path):
