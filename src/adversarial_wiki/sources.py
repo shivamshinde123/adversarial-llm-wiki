@@ -5,17 +5,24 @@ Supported formats:
   .url        One URL per line; each URL is fetched and extracted via trafilatura.
 """
 
+from __future__ import annotations
+
 import logging
 from pathlib import Path
 
-import click
+from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
 
 logger = logging.getLogger(__name__)
 
 SUPPORTED_SUFFIXES = {".md", ".txt", ".url"}
 
 
-def read_source(path: Path) -> str:
+def read_source(
+    path: Path,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+) -> str:
     """Read a single source file and return its text content.
 
     For .url files, each non-blank, non-comment line is treated as a URL
@@ -23,19 +30,33 @@ def read_source(path: Path) -> str:
 
     Args:
         path: Path to the source file.
+        reporter: Receives fetch warnings; defaults to the console.
+        cancel: Checked before each URL fetch.
 
     Returns:
         Full text content of the source (may be empty if fetching fails).
+
+    Raises:
+        Cancelled: If ``cancel`` is set before a URL fetch.
     """
     if path.suffix.lower() == ".url":
         logger.debug("Reading URL list from %s", path.name)
-        return _fetch_urls(path.read_text(encoding="utf-8").strip().splitlines())
+        return _fetch_urls(
+            path.read_text(encoding="utf-8").strip().splitlines(),
+            reporter=reporter,
+            cancel=cancel,
+        )
 
     logger.debug("Reading text file %s (%d bytes)", path.name, path.stat().st_size)
     return path.read_text(encoding="utf-8", errors="ignore")
 
 
-def read_sources_from_dir(directory: Path) -> list[tuple[str, str]]:
+def read_sources_from_dir(
+    directory: Path,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+) -> list[tuple[str, str]]:
     """Read all supported source files in a directory.
 
     Skips:
@@ -46,6 +67,8 @@ def read_sources_from_dir(directory: Path) -> list[tuple[str, str]]:
 
     Args:
         directory: Path to the directory to scan.
+        reporter: Receives fetch warnings for .url files; defaults to the console.
+        cancel: Checked before each URL fetch.
 
     Returns:
         List of (filename, content) tuples, sorted by filename.
@@ -65,7 +88,7 @@ def read_sources_from_dir(directory: Path) -> list[tuple[str, str]]:
         if path.suffix.lower() not in SUPPORTED_SUFFIXES:
             logger.debug("Skipping unsupported file type: %s", path.name)
             continue
-        content = read_source(path)
+        content = read_source(path, reporter=reporter, cancel=cancel)
         if content.strip():
             results.append((path.name, content))
         else:
@@ -75,7 +98,12 @@ def read_sources_from_dir(directory: Path) -> list[tuple[str, str]]:
     return results
 
 
-def _fetch_urls(urls: list[str]) -> str:
+def _fetch_urls(
+    urls: list[str],
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+) -> str:
     """Fetch and extract plain text from a list of URLs via trafilatura.
 
     Lines starting with '#' are treated as comments and skipped.
@@ -83,6 +111,8 @@ def _fetch_urls(urls: list[str]) -> str:
 
     Args:
         urls: List of URL strings (may include blank lines and comments).
+        reporter: Receives per-URL warnings; defaults to the console.
+        cancel: Checked before each URL fetch.
 
     Returns:
         Extracted text from all successfully fetched URLs, separated by
@@ -90,27 +120,29 @@ def _fetch_urls(urls: list[str]) -> str:
     """
     import trafilatura
 
+    reporter = resolve_reporter(reporter)
     parts = []
     for url in urls:
         url = url.strip()
         if not url or url.startswith("#"):
             continue  # skip blank lines and comments
+        checkpoint(cancel)
         logger.debug("Fetching URL: %s", url)
         try:
             downloaded = trafilatura.fetch_url(url)
             if not downloaded:
-                click.echo(f"  Warning: could not fetch {url}", err=True)
+                reporter.warning(f"could not fetch {url}")
                 logger.warning("Could not fetch %s", url)
                 continue
             text = trafilatura.extract(downloaded)
             if not text:
-                click.echo(f"  Warning: no content extracted from {url}", err=True)
+                reporter.warning(f"no content extracted from {url}")
                 logger.warning("No content extracted from %s", url)
                 continue
             logger.debug("Fetched %d chars from %s", len(text), url)
             parts.append(f"[Source: {url}]\n\n{text}")
         except Exception as e:
-            click.echo(f"  Warning: error fetching {url}: {e}", err=True)
+            reporter.warning(f"error fetching {url}: {e}")
             logger.warning("Error fetching %s: %s", url, e)
 
     return "\n\n---\n\n".join(parts)

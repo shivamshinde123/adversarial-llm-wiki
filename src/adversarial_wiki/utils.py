@@ -2,11 +2,14 @@
 
 Everything here is intentionally side-effect-free (except `init_topic_dirs`
 which creates directories). Modules import from here; nothing here imports
-from other adversarial_wiki modules to keep the dependency graph acyclic.
+from other adversarial_wiki modules (except the dependency-free ``errors``)
+to keep the dependency graph acyclic.
 """
 
 import logging
 from pathlib import Path
+
+from adversarial_wiki.errors import InvalidTopicName, TopicNotFound, WikiNotCompiled
 
 logger = logging.getLogger(__name__)
 
@@ -26,20 +29,20 @@ def _validate_topic_name(topic: str) -> str:
         Stripped, validated topic name.
 
     Raises:
-        ValueError: If the name is unsafe or malformed.
+        InvalidTopicName: If the name is unsafe or malformed (a ``ValueError``).
     """
     topic = topic.strip()
     if not topic:
-        raise ValueError("topic must not be empty")
+        raise InvalidTopicName("topic must not be empty")
     if topic in {".", ".."}:
-        raise ValueError("topic must not be '.' or '..'")
+        raise InvalidTopicName("topic must not be '.' or '..'")
     if "/" in topic or "\\" in topic:
-        raise ValueError("topic must not contain path separators")
+        raise InvalidTopicName("topic must not contain path separators")
     topic_path = Path(topic)
     # anchor is non-empty for absolute paths (e.g. "/foo" or "C:\\foo")
     # name != topic when topic contains separators that Path normalised away
     if topic_path.anchor or topic_path.name != topic:
-        raise ValueError("topic must be a single relative directory name")
+        raise InvalidTopicName("topic must be a single relative directory name")
     return topic
 
 
@@ -53,6 +56,33 @@ def get_topic_dir(topic: str) -> Path:
         Path object pointing to topics/<topic>.
     """
     return TOPICS_DIR / _validate_topic_name(topic)
+
+
+def require_topic_dir(topic: str) -> Path:
+    """Return the root path for an existing topic.
+
+    Raises:
+        InvalidTopicName: If the topic name is unsafe.
+        TopicNotFound: If the topic directory does not exist.
+    """
+    topic_dir = get_topic_dir(topic)
+    if not topic_dir.exists():
+        raise TopicNotFound(f"Topic '{topic}' not found.")
+    return topic_dir
+
+
+def require_compiled_wikis(topic: str, topic_dir: Path) -> None:
+    """Check that both sides of a topic have an ``index.md``.
+
+    Raises:
+        WikiNotCompiled: If either ``wiki/pro/index.md`` or
+            ``wiki/con/index.md`` is missing.
+    """
+    if not (topic_dir / "wiki" / "pro" / "index.md").exists() or \
+       not (topic_dir / "wiki" / "con" / "index.md").exists():
+        raise WikiNotCompiled(
+            f"Wiki not compiled for topic '{topic}'. Run `compile` first."
+        )
 
 
 def init_topic_dirs(topic: str, mode: str) -> Path:

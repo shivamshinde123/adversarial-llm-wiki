@@ -4,16 +4,31 @@ Coordinates retrieval of relevant wiki articles from both sides, runs the
 three LLM calls (pro argues, con argues, assumption surfacer), writes the
 structured output, and optionally runs an interactive clarifying-questions
 loop.
+
+Console output goes through a ``Reporter`` and answers for the clarifying
+loop come from an ``ask`` callable, so the engine never touches the terminal
+itself. A ``CancelToken`` is checked before every LLM call and before each
+prompt for answers.
 """
 
+from __future__ import annotations
+
+import logging
 from datetime import date
 from pathlib import Path
 
-import click
-import logging
-
 from adversarial_wiki import llm
+from adversarial_wiki.reporting import (
+    AskFn,
+    CancelToken,
+    Reporter,
+    checkpoint,
+    resolve_ask,
+    resolve_reporter,
+)
 from adversarial_wiki.utils import slugify
+
+logger = logging.getLogger(__name__)
 
 _MAX_ROUNDS = 10  # safety cap on clarifying questions loop
 
@@ -22,7 +37,15 @@ _MAX_ROUNDS = 10  # safety cap on clarifying questions loop
 # Public API
 # ---------------------------------------------------------------------------
 
-def run_debate(topic: str, question: str, topic_dir: Path) -> None:
+def run_debate(
+    topic: str,
+    question: str,
+    topic_dir: Path,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+    ask: AskFn | None = None,
+) -> Path:
     """Run the full debate pipeline for a question against a compiled topic.
 
     Steps:
@@ -39,42 +62,68 @@ def run_debate(topic: str, question: str, topic_dir: Path) -> None:
         topic: Topic name.
         question: The user's question.
         topic_dir: Path to the topic root directory.
+        reporter: Receives stage, progress and log events; defaults to the
+            console.
+        cancel: Checked before every LLM call and before each answer prompt.
+        ask: Answer source for the clarifying loop, called as
+            ``ask(prompt, default)``. Defaults to the reporter's ``ask``
+            method; when neither exists the loop is skipped.
+
+    Returns:
+        Path to the saved ``output.md``.
+
+    Raises:
+        Cancelled: If ``cancel`` is set at a checkpoint. Rounds already
+            appended to ``output.md`` are kept.
     """
+    reporter = resolve_reporter(reporter)
     wiki_pro = topic_dir / "wiki" / "pro"
     wiki_con = topic_dir / "wiki" / "con"
 
     # Step 1: smart retrieval
-    click.echo("  Identifying relevant articles...")
-    pro_articles = _retrieve_articles(question, wiki_pro, "pro")
-    con_articles = _retrieve_articles(question, wiki_con, "con")
+    reporter.stage("retrieve", "Identifying relevant articles...")
+    pro_articles = _retrieve_articles(question, wiki_pro, "pro", cancel=cancel)
+    con_articles = _retrieve_articles(question, wiki_con, "con", cancel=cancel)
 
-    click.echo(f"  Loaded {len(pro_articles)} pro article(s), {len(con_articles)} con article(s).")
+    reporter.stage(
+        "retrieved",
+        f"Loaded {len(pro_articles)} pro article(s), {len(con_articles)} con article(s).",
+    )
     logger.info("retrieved pro=%d con=%d", len(pro_articles), len(con_articles))
 
     # Step 2: pro argues
-    click.echo("  [Call 1/3] Pro side arguing...")
-    pro_argument = _argue(topic, question, "pro", pro_articles)
+    reporter.stage("argue_pro", "[Call 1/3] Pro side arguing...")
+    reporter.progress("debate", 1, 3)
+    pro_argument = _argue(topic, question, "pro", pro_articles, cancel=cancel)
     logger.debug("pro argument chars=%d", len(pro_argument))
 
     # Step 3: con argues
-    click.echo("  [Call 2/3] Con side arguing...")
-    con_argument = _argue(topic, question, "con", con_articles)
+    reporter.stage("argue_con", "[Call 2/3] Con side arguing...")
+    reporter.progress("debate", 2, 3)
+    con_argument = _argue(topic, question, "con", con_articles, cancel=cancel)
     logger.debug("con argument chars=%d", len(con_argument))
 
     # Step 4: hidden assumption surfacer
-    click.echo("  [Call 3/3] Surfacing hidden assumptions...")
-    assumptions = _surface_assumptions(topic, question, pro_argument, con_argument)
+    reporter.stage("assumptions", "[Call 3/3] Surfacing hidden assumptions...")
+    reporter.progress("debate", 3, 3)
+    assumptions = _surface_assumptions(topic, question, pro_argument, con_argument, cancel=cancel)
     logger.debug("assumptions chars=%d", len(assumptions))
 
     # Step 5: save output
     output_path = _save_output(question, pro_argument, con_argument, assumptions, topic_dir, pro_articles, con_articles)
-    click.echo(f"\nDebate saved to: {output_path}")
+    reporter.log("")
+    reporter.log(f"Debate saved to: {output_path}")
     logger.info("output saved: %s", output_path)
-    click.echo("\n" + "=" * 60)
-    click.echo(_format_for_display(question, pro_argument, con_argument, assumptions))
+    reporter.log("")
+    reporter.log("=" * 60)
+    reporter.log(_format_for_display(question, pro_argument, con_argument, assumptions))
 
     # Step 6: clarifying questions loop
-    _clarifying_loop(topic, question, pro_argument, con_argument, pro_articles, con_articles, output_path)
+    _clarifying_loop(
+        topic, question, pro_argument, con_argument, pro_articles, con_articles, output_path,
+        reporter=reporter, cancel=cancel, ask=ask,
+    )
+    return output_path
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +133,13 @@ def run_debate(topic: str, question: str, topic_dir: Path) -> None:
 _FALLBACK_ARTICLE_LIMIT = 10
 
 
-def _retrieve_articles(question: str, wiki_dir: Path, side: str) -> list[tuple[str, str]]:
+def _retrieve_articles(
+    question: str,
+    wiki_dir: Path,
+    side: str,
+    *,
+    cancel: CancelToken | None = None,
+) -> list[tuple[str, str]]:
     """Two-step retrieval: read index.md first, then only relevant articles.
 
     Loads only LLM-identified articles; falls back to at most
@@ -117,6 +172,7 @@ def _retrieve_articles(question: str, wiki_dir: Path, side: str) -> list[tuple[s
         "Return a JSON array of relevant article slugs. "
         'Example: ["productivity", "work-life-balance"]'
     )
+    checkpoint(cancel)
     response = llm.call(system, user, max_tokens=512)
 
     slugs = _parse_slug_list(response)
@@ -148,6 +204,8 @@ def _argue(
     question: str,
     side: str,
     articles: list[tuple[str, str]],
+    *,
+    cancel: CancelToken | None = None,
 ) -> str:
     """Generate the strongest argument for one side grounded in its wiki articles."""
     articles_text = _format_articles(articles)
@@ -166,6 +224,7 @@ def _argue(
         f"Question: {question}\n\n"
         f"Your wiki articles ({side} perspective):\n{articles_text}"
     )
+    checkpoint(cancel)
     return llm.call(system, user)
 
 
@@ -178,6 +237,8 @@ def _surface_assumptions(
     question: str,
     pro_argument: str,
     con_argument: str,
+    *,
+    cancel: CancelToken | None = None,
 ) -> str:
     """Find hidden assumptions in both arguments and generate clarifying questions."""
     system = (
@@ -201,6 +262,7 @@ def _surface_assumptions(
         f"## Wiki A (Pro) Argues:\n{pro_argument}\n\n"
         f"## Wiki B (Con) Argues:\n{con_argument}"
     )
+    checkpoint(cancel)
     return llm.call(system, user)
 
 
@@ -279,39 +341,49 @@ def _clarifying_loop(
     pro_articles: list[tuple[str, str]],
     con_articles: list[tuple[str, str]],
     output_path: Path,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+    ask: AskFn | None = None,
 ) -> None:
     """Interactive loop: user answers questions, LLM generates deeper follow-ups.
 
     Each round is appended to output_path. Nothing is ever overwritten.
-    Type 'stop' or 'exit' to quit.
+    Type 'stop' or 'exit' to quit. Answers come from ``ask`` (or the
+    reporter's ``ask`` method); without either the loop is skipped.
     """
+    reporter = resolve_reporter(reporter)
+    ask = resolve_ask(reporter, ask)
+    if ask is None:
+        logger.debug("no answer source; skipping clarifying loop")
+        return
+
     all_answers: list[str] = []
 
-    click.echo("\nAnswer the clarifying questions above, or type 'stop' to finish.")
+    reporter.log("")
+    reporter.log("Answer the clarifying questions above, or type 'stop' to finish.")
 
     for round_num in range(2, _MAX_ROUNDS + 2):  # rounds 2..11 → 10 iterations max
-        user_input = click.prompt(
-            "\nYour answers (press Enter or type 'stop' to finish)",
-            default="stop",
-            prompt_suffix="\n> ",
-        )
+        checkpoint(cancel)
+        user_input = ask("Your answers (press Enter or type 'stop' to finish)", "stop")
         if user_input.strip().lower() in ("stop", "exit"):
             break
 
         all_answers.append(user_input)
 
-        click.echo(f"\n  [Round {round_num}] Generating follow-up questions...")
+        reporter.log("")
+        reporter.stage("followup", f"[Round {round_num}] Generating follow-up questions...")
         new_questions = _generate_followup_questions(
             topic, question, pro_argument, con_argument,
-            pro_articles, con_articles, all_answers,
+            pro_articles, con_articles, all_answers, cancel=cancel,
         )
 
         round_text = _format_round(round_num, user_input, new_questions)
         _append_round(output_path, round_text)
 
-        click.echo(f"\n{'=' * 60}")
-        click.echo(new_questions)
-        round_num += 1
+        reporter.log("")
+        reporter.log("=" * 60)
+        reporter.log(new_questions)
 
 
 def _generate_followup_questions(
@@ -322,6 +394,8 @@ def _generate_followup_questions(
     pro_articles: list[tuple[str, str]],
     con_articles: list[tuple[str, str]],
     all_answers: list[str],
+    *,
+    cancel: CancelToken | None = None,
 ) -> str:
     """Generate 3 follow-up questions grounded in wiki knowledge and user answers so far.
 
@@ -358,6 +432,7 @@ def _generate_followup_questions(
         f"## Wiki Articles\n{articles_text}\n\n"
         f"## User Answers So Far\n{answers_text}"
     )
+    checkpoint(cancel)
     return llm.call(system, user)
 
 
@@ -424,4 +499,3 @@ def _format_articles(articles: list[tuple[str, str]]) -> str:
     for slug, content in articles:
         parts.append(f"=== Article: {slug} ===\n\n{content}")
     return "\n\n---\n\n".join(parts)
-logger = logging.getLogger(__name__)

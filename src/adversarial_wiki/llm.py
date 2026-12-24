@@ -9,7 +9,8 @@ from __future__ import annotations
 import os
 import logging
 import anthropic
-import click
+
+from adversarial_wiki.errors import MissingApiKey
 
 _client: anthropic.Anthropic | None = None
 
@@ -22,14 +23,14 @@ logger = logging.getLogger(__name__)
 def get_client() -> anthropic.Anthropic:
     """Return a singleton Anthropic client using `ANTHROPIC_API_KEY`.
 
-    Raises a ClickException if the env var is missing, so CLI surfaces a
-    friendly message without a traceback.
+    Raises MissingApiKey if the env var is missing; the CLI shows its
+    message without a traceback.
     """
     global _client
     if _client is None:
         api_key = os.environ.get("ANTHROPIC_API_KEY")
         if not api_key:
-            raise click.ClickException(
+            raise MissingApiKey(
                 "ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key."
             )
         logger.debug("Initializing Anthropic client")

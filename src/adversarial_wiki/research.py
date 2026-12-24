@@ -2,19 +2,25 @@
 
 Searches the web (DuckDuckGo via `ddgs`), fetches full text with
 `trafilatura`, and passes sources to the compiler to build per‑side wikis.
+
+Status lines and warnings go through a ``Reporter``; a ``CancelToken`` is
+checked before every LLM call, search query and URL fetch.
 """
 
+from __future__ import annotations
+
 import json
+import logging
 import re
 from datetime import date
 from pathlib import Path
 
-import click
-import logging
-
 from adversarial_wiki import llm
 from adversarial_wiki.compiler import compile_wiki
+from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
 from adversarial_wiki.utils import extract_json
+
+logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------
@@ -26,6 +32,9 @@ def run_research(
     pro_stance: str | None,
     con_stance: str | None,
     topic_dir: Path,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
 ) -> None:
     """Search the web for both stances and compile wikis directly.
 
@@ -42,42 +51,60 @@ def run_research(
         pro_stance: Optional custom pro stance description.
         con_stance: Optional custom con stance description.
         topic_dir: Path to the topic root directory.
+        reporter: Receives stage, progress and warning events; defaults to
+            the console.
+        cancel: Checked before every LLM call, search query and URL fetch.
+
+    Raises:
+        Cancelled: If ``cancel`` is set at a checkpoint.
     """
+    reporter = resolve_reporter(reporter)
     pro_desc = pro_stance or f"arguments in favour of {topic}"
     con_desc = con_stance or f"arguments against {topic}"
 
     for side, stance_desc in [("pro", pro_desc), ("con", con_desc)]:
-        click.echo(f"  [{side}] Generating search queries...")
-        queries = _generate_queries(topic, side, stance_desc)
+        reporter.stage("queries", "Generating search queries...", side=side)
+        queries = _generate_queries(topic, side, stance_desc, cancel=cancel)
         logger.info("[%s] generated %d queries", side, len(queries))
-        click.echo(f"  [{side}] Searching: {', '.join(queries)}")
+        reporter.stage("search", f"Searching: {', '.join(queries)}", side=side)
 
-        search_results = _search(queries)
+        search_results = _search(queries, reporter=reporter, cancel=cancel)
         logger.info("[%s] search returned %d results", side, len(search_results))
         if not search_results:
-            click.echo(f"  [{side}] Warning: no search results found.", err=True)
+            reporter.warning("no search results found.", side=side)
             continue
 
-        click.echo(f"  [{side}] Fetching {len(search_results)} sources...")
-        sources, source_records = _fetch_sources(search_results)
+        reporter.stage("fetch", f"Fetching {len(search_results)} sources...", side=side)
+        sources, source_records = _fetch_sources(
+            search_results, reporter=reporter, cancel=cancel, side=side,
+        )
         logger.info("[%s] fetched %d sources", side, len(sources))
 
         if not sources:
-            click.echo(f"  [{side}] Warning: could not fetch any source content.", err=True)
+            reporter.warning("could not fetch any source content.", side=side)
             continue
 
-        click.echo(f"  [{side}] Compiling wiki from {len(sources)} source(s)...")
-        compile_wiki(topic, side, sources, topic_dir, mode="auto", source_records=source_records)
+        reporter.stage("compile", f"Compiling wiki from {len(sources)} source(s)...", side=side)
+        compile_wiki(
+            topic, side, sources, topic_dir, mode="auto", source_records=source_records,
+            reporter=reporter, cancel=cancel,
+        )
 
         _write_sources_json(topic, side, source_records, topic_dir)
-        click.echo(f"  [{side}] Done.")
+        reporter.stage("done", "Done.", side=side)
 
 
 # ---------------------------------------------------------------------------
 # Step 1 — Query generation
 # ---------------------------------------------------------------------------
 
-def _generate_queries(topic: str, side: str, stance_desc: str) -> list[str]:
+def _generate_queries(
+    topic: str,
+    side: str,
+    stance_desc: str,
+    *,
+    cancel: CancelToken | None = None,
+) -> list[str]:
     """Ask LLM to generate 3-5 diverse search queries for this stance.
 
     Falls back to a single generic query if the LLM returns invalid JSON or
@@ -87,6 +114,7 @@ def _generate_queries(topic: str, side: str, stance_desc: str) -> list[str]:
         topic: Topic name.
         side: 'pro' or 'con' perspective label.
         stance_desc: Human-readable stance description (used in the prompt).
+        cancel: Checked before the LLM call.
 
     Returns:
         List of 1-5 search query strings.
@@ -102,6 +130,7 @@ def _generate_queries(topic: str, side: str, stance_desc: str) -> list[str]:
         f"Perspective to research: {stance_desc}\n\n"
         'Return a JSON array of search queries. Example: ["query one", "query two", "query three"]'
     )
+    checkpoint(cancel)
     response = llm.call(system, user, max_tokens=512)
     try:
         queries = json.loads(extract_json(response))
@@ -121,7 +150,12 @@ def _generate_queries(topic: str, side: str, stance_desc: str) -> list[str]:
 # Step 2 — Web search via DuckDuckGo
 # ---------------------------------------------------------------------------
 
-def _search(queries: list[str]) -> list[dict]:
+def _search(
+    queries: list[str],
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+) -> list[dict]:
     """Run each query against DuckDuckGo and return deduplicated results.
 
     Uses a single DDGS session for all queries (more efficient than
@@ -130,17 +164,23 @@ def _search(queries: list[str]) -> list[dict]:
 
     Args:
         queries: List of search query strings.
+        reporter: Receives per-query failure warnings; defaults to the console.
+        cancel: Checked before each search query.
 
     Returns:
         List of result dicts with keys: url, title, snippet, query.
     """
     from ddgs import DDGS
 
+    reporter = resolve_reporter(reporter)
+    checkpoint(cancel)
+
     seen_urls: set[str] = set()
     results: list[dict] = []
 
     with DDGS() as ddgs:
         for query in queries:
+            checkpoint(cancel)
             logger.debug("Searching: %r", query)
             try:
                 for r in ddgs.text(query, max_results=5) or []:
@@ -154,7 +194,7 @@ def _search(queries: list[str]) -> list[dict]:
                             "query": query,
                         })
             except Exception as e:
-                click.echo(f"  Warning: search failed for '{query}': {e}", err=True)
+                reporter.warning(f"search failed for '{query}': {e}")
                 logger.warning("Search failed for %r: %s", query, e)
 
     logger.debug("Search complete: %d unique URLs across %d queries", len(results), len(queries))
@@ -165,7 +205,13 @@ def _search(queries: list[str]) -> list[dict]:
 # Step 3 — Fetch full content
 # ---------------------------------------------------------------------------
 
-def _fetch_sources(search_results: list[dict]) -> tuple[list[tuple[str, str]], list[dict]]:
+def _fetch_sources(
+    search_results: list[dict],
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+    side: str | None = None,
+) -> tuple[list[tuple[str, str]], list[dict]]:
     """Fetch full text for each search result via trafilatura.
 
     Per-URL failures are warned and skipped — a partial result set is
@@ -173,6 +219,10 @@ def _fetch_sources(search_results: list[dict]) -> tuple[list[tuple[str, str]], l
 
     Args:
         search_results: List of result dicts from `_search`.
+        reporter: Receives per-URL warnings and fetch progress; defaults to
+            the console.
+        cancel: Checked before each URL fetch.
+        side: Side label attached to progress events.
 
     Returns:
         sources: List of (filename, content) tuples ready for the compiler.
@@ -180,21 +230,25 @@ def _fetch_sources(search_results: list[dict]) -> tuple[list[tuple[str, str]], l
     """
     import trafilatura
 
+    reporter = resolve_reporter(reporter)
     sources: list[tuple[str, str]] = []
     source_records: list[dict] = []
 
-    for result in search_results:
+    total = len(search_results)
+    for i, result in enumerate(search_results, start=1):
+        checkpoint(cancel)
+        reporter.progress("fetch", i, total, side=side)
         url = result["url"]
         logger.debug("Fetching %s", url)
         try:
             downloaded = trafilatura.fetch_url(url)
             if not downloaded:
-                click.echo(f"  Warning: could not fetch {url}", err=True)
+                reporter.warning(f"could not fetch {url}")
                 logger.warning("Could not fetch %s", url)
                 continue
             text = trafilatura.extract(downloaded)
             if not text or not text.strip():
-                click.echo(f"  Warning: no content extracted from {url}", err=True)
+                reporter.warning(f"no content extracted from {url}")
                 logger.warning("No content extracted from %s", url)
                 continue
 
@@ -210,7 +264,7 @@ def _fetch_sources(search_results: list[dict]) -> tuple[list[tuple[str, str]], l
             })
             logger.debug("Fetched %d chars from %s", len(text), url)
         except Exception as e:
-            click.echo(f"  Warning: error fetching {url}: {e}", err=True)
+            reporter.warning(f"error fetching {url}: {e}")
             logger.warning("Error fetching %s: %s", url, e)
 
     return sources, source_records
@@ -282,4 +336,3 @@ def _url_to_filename(url: str) -> str:
     name = re.sub(r"[^\w.-]", "-", name)
     name = re.sub(r"-+", "-", name).strip("-")
     return f"{name[:60]}.txt"
-logger = logging.getLogger(__name__)
