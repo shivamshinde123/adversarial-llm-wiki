@@ -7,13 +7,40 @@ to keep the dependency graph acyclic.
 """
 
 import logging
+import os
 from pathlib import Path
 
 from adversarial_wiki.errors import InvalidTopicName, TopicNotFound, WikiNotCompiled
 
 logger = logging.getLogger(__name__)
 
+#: Default topics root, relative to the current working directory.
 TOPICS_DIR = Path("topics")
+#: Environment variable that overrides the default topics root.
+TOPICS_DIR_ENV_VAR = "ADVERSARIAL_WIKI_TOPICS_DIR"
+
+
+def get_topics_dir(topics_dir: str | os.PathLike[str] | None = None) -> Path:
+    """Return the directory that holds all topic folders.
+
+    Resolution order: the ``topics_dir`` argument (for example the CLI's
+    ``--topics-dir``), then the ``ADVERSARIAL_WIKI_TOPICS_DIR`` environment
+    variable, then ``./topics``. Blank values are ignored and ``~`` is
+    expanded. The directory is not created here.
+
+    Args:
+        topics_dir: Explicit topics root, or None to use the environment or
+            default.
+
+    Returns:
+        Path to the topics root (relative paths stay relative to the CWD).
+    """
+    if topics_dir is not None and str(topics_dir).strip():
+        return Path(topics_dir).expanduser()
+    env_value = os.environ.get(TOPICS_DIR_ENV_VAR, "").strip()
+    if env_value:
+        return Path(env_value).expanduser()
+    return TOPICS_DIR
 
 
 def _validate_topic_name(topic: str) -> str:
@@ -46,26 +73,27 @@ def _validate_topic_name(topic: str) -> str:
     return topic
 
 
-def get_topic_dir(topic: str) -> Path:
+def get_topic_dir(topic: str, topics_dir: str | os.PathLike[str] | None = None) -> Path:
     """Return the root path for a topic without creating it.
 
     Args:
         topic: Topic name (validated via `_validate_topic_name`).
+        topics_dir: Topics root; see :func:`get_topics_dir`.
 
     Returns:
-        Path object pointing to topics/<topic>.
+        Path object pointing to <topics root>/<topic>.
     """
-    return TOPICS_DIR / _validate_topic_name(topic)
+    return get_topics_dir(topics_dir) / _validate_topic_name(topic)
 
 
-def require_topic_dir(topic: str) -> Path:
+def require_topic_dir(topic: str, topics_dir: str | os.PathLike[str] | None = None) -> Path:
     """Return the root path for an existing topic.
 
     Raises:
         InvalidTopicName: If the topic name is unsafe.
         TopicNotFound: If the topic directory does not exist.
     """
-    topic_dir = get_topic_dir(topic)
+    topic_dir = get_topic_dir(topic, topics_dir)
     if not topic_dir.exists():
         raise TopicNotFound(f"Topic '{topic}' not found.")
     return topic_dir
@@ -85,7 +113,11 @@ def require_compiled_wikis(topic: str, topic_dir: Path) -> None:
         )
 
 
-def init_topic_dirs(topic: str, mode: str) -> Path:
+def init_topic_dirs(
+    topic: str,
+    mode: str,
+    topics_dir: str | os.PathLike[str] | None = None,
+) -> Path:
     """Create the required directory tree for a topic and return its root path.
 
     Manual mode creates:  raw/pro, raw/con, wiki/pro, wiki/con, debates/
@@ -97,6 +129,7 @@ def init_topic_dirs(topic: str, mode: str) -> Path:
     Args:
         topic: Topic name (used as folder name).
         mode: 'manual' or 'auto'.
+        topics_dir: Topics root; see :func:`get_topics_dir`.
 
     Returns:
         Path to the topic root directory.
@@ -107,7 +140,7 @@ def init_topic_dirs(topic: str, mode: str) -> Path:
     if mode not in {"manual", "auto"}:
         raise ValueError(f"mode must be 'manual' or 'auto', got {mode!r}")
 
-    topic_dir = get_topic_dir(topic)
+    topic_dir = get_topic_dir(topic, topics_dir)
 
     # Always create wiki and debates dirs
     (topic_dir / "wiki" / "pro").mkdir(parents=True, exist_ok=True)

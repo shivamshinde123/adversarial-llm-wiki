@@ -12,6 +12,7 @@ to Click exceptions with the messages the CLI has always shown.
 
 import logging
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Iterator
 
 import click
@@ -20,6 +21,7 @@ from dotenv import load_dotenv
 from adversarial_wiki.console import ConsoleReporter
 from adversarial_wiki.errors import InvalidTopicName, WikiError
 from adversarial_wiki.utils import (
+    TOPICS_DIR_ENV_VAR,
     init_topic_dirs,
     get_topic_dir,
     require_compiled_wikis,
@@ -48,6 +50,17 @@ def _library_errors() -> Iterator[None]:
         raise click.BadParameter(str(e), param_hint="'--topic'") from e
     except WikiError as e:
         raise click.ClickException(str(e)) from e
+
+
+_topics_dir_option = click.option(
+    "--topics-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "Directory that holds topic folders. Defaults to "
+        f"${TOPICS_DIR_ENV_VAR} if set, otherwise ./topics."
+    ),
+)
 
 
 def _setup_logging(verbosity: int) -> None:
@@ -79,14 +92,15 @@ def cli(verbosity: int):
 @click.option("--auto", "mode", flag_value="auto", help="Autonomously research and compile wikis.")
 @click.option("--pro", "pro_stance", default=None, help="Custom pro stance description (auto mode only).")
 @click.option("--con", "con_stance", default=None, help="Custom con stance description (auto mode only).")
-def compile(topic, mode, pro_stance, con_stance):
+@_topics_dir_option
+def compile(topic, mode, pro_stance, con_stance, topics_dir):
     """Compile two opposing wikis for a topic."""
     if not mode:
         raise click.UsageError("Specify either --manual or --auto.")
 
     reporter = ConsoleReporter()
     with _library_errors():
-        topic_dir = init_topic_dirs(topic, mode)
+        topic_dir = init_topic_dirs(topic, mode, topics_dir)
     click.echo(f"Initialized topic directory: {topic_dir}")
 
     with _library_errors():
@@ -127,20 +141,22 @@ def _compile(topic, mode, pro_stance, con_stance, topic_dir, reporter):
 @cli.command()
 @click.option("--topic", required=True, help="Topic name.")
 @click.option("--question", required=True, help="Question to debate.")
-def debate(topic, question):
+@_topics_dir_option
+def debate(topic, question, topics_dir):
     """Ask a question and get a structured debate with hidden assumption surfacing."""
     with _library_errors():
-        topic_dir = get_topic_dir(topic)
+        topic_dir = get_topic_dir(topic, topics_dir)
         require_compiled_wikis(topic, topic_dir)
         run_debate(topic, question, topic_dir, reporter=ConsoleReporter())
 
 
 @cli.command()
 @click.option("--topic", required=True, help="Topic name.")
-def lint(topic):
+@_topics_dir_option
+def lint(topic, topics_dir):
     """Run health checks on the compiled wikis for a topic."""
     with _library_errors():
-        topic_dir = require_topic_dir(topic)
+        topic_dir = require_topic_dir(topic, topics_dir)
 
     try:
         passed = run_lint(topic, topic_dir, reporter=ConsoleReporter())
