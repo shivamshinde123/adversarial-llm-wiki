@@ -18,6 +18,7 @@ from pathlib import Path
 from adversarial_wiki import llm
 from adversarial_wiki.compiler import compile_wiki
 from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
+from adversarial_wiki.sources import import_trafilatura
 from adversarial_wiki.utils import extract_json
 
 logger = logging.getLogger(__name__)
@@ -228,7 +229,7 @@ def _fetch_sources(
         sources: List of (filename, content) tuples ready for the compiler.
         source_records: Enriched dicts for sources.json with url/title/retrieved.
     """
-    import trafilatura
+    trafilatura = import_trafilatura()
 
     reporter = resolve_reporter(reporter)
     sources: list[tuple[str, str]] = []

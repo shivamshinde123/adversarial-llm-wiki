@@ -8,7 +8,9 @@ Supported formats:
 from __future__ import annotations
 
 import logging
+import warnings
 from pathlib import Path
+from types import ModuleType
 
 from adversarial_wiki.reporting import (
     CancelToken,
@@ -20,6 +22,21 @@ from adversarial_wiki.reporting import (
 logger = logging.getLogger(__name__)
 
 SUPPORTED_SUFFIXES = {".md", ".txt", ".url"}
+
+
+def import_trafilatura() -> ModuleType:
+    """Import trafilatura without urllib3's optional-SOCKS warning.
+
+    trafilatura imports ``urllib3.contrib.socks`` for SOCKS proxy support.
+    urllib3 2.8+ (required by trafilatura 2.4) emits a ``DependencyWarning``
+    on stderr from that import when PySocks is not installed. SOCKS proxies
+    are not used here, so the warning would only add noise to CLI output.
+    Only that one message is ignored, and only while importing.
+    """
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=r"SOCKS support in urllib3")
+        import trafilatura
+    return trafilatura
 
 
 def read_source(
@@ -123,7 +140,7 @@ def _fetch_urls(
         Extracted text from all successfully fetched URLs, separated by
         horizontal rules. Returns an empty string if all URLs fail.
     """
-    import trafilatura
+    trafilatura = import_trafilatura()
 
     reporter = resolve_reporter(reporter)
     parts = []

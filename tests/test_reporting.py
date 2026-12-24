@@ -514,3 +514,29 @@ def test_cli_maps_library_errors_to_click_exceptions(in_tmp, exc, message):
     assert result.exit_code == 1
     assert message in result.output
     assert "Traceback" not in result.output
+
+
+# ---------------------------------------------------------------------------
+# Dependency noise
+# ---------------------------------------------------------------------------
+
+def test_trafilatura_import_adds_no_warning_to_stderr():
+    """urllib3 2.8+ warns about optional SOCKS support when trafilatura is
+    imported; the CLI must not print it. Runs in a fresh interpreter so the
+    import is not already cached."""
+    import subprocess
+    import sys
+
+    # Empty inputs reach the trafilatura import without any network call.
+    code = (
+        "from adversarial_wiki.sources import _fetch_urls; "
+        "from adversarial_wiki.research import _fetch_sources; "
+        "_fetch_urls([]); _fetch_sources([]); print('ok')"
+    )
+    result = subprocess.run(
+        [sys.executable, "-W", "default", "-c", code],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "ok"
+    assert "SOCKS support" not in result.stderr
