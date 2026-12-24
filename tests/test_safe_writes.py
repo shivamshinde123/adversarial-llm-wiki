@@ -402,10 +402,19 @@ def test_lock_of_a_killed_process_is_taken_over_with_a_warning(tmp_path):
     proc.kill()
     proc.wait(timeout=10)
 
-    rec = WarningRecorder()
-    with topic_lock(tmp_path, reporter=rec):
-        info = read_lock_info(tmp_path / LOCK_FILENAME)
-        assert info is not None and info["pid"] == os.getpid()
+    # Windows may release a dead process's locks a moment after it exits.
+    deadline = time.monotonic() + 10
+    while True:
+        rec = WarningRecorder()
+        try:
+            with topic_lock(tmp_path, reporter=rec):
+                info = read_lock_info(tmp_path / LOCK_FILENAME)
+                assert info is not None and info["pid"] == os.getpid()
+            break
+        except TopicLocked:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.1)
     assert len(rec.warnings) == 1
     assert "stale lock" in rec.warnings[0] and f"pid {pid}" in rec.warnings[0]
 
