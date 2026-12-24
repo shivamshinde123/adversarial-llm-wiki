@@ -3,16 +3,38 @@
 Transforms raw sources into a structured per‑side wiki (articles + index + log),
 using the LLM to extract concepts and write article bodies. Public API is
 `compile_wiki()`; helpers remain module‑private.
+
+Progress is reported through a ``Reporter`` (``progress`` events only, so the
+CLI output is unchanged) and a ``CancelToken`` is checked before every LLM
+call.
+
+Prompt size limit (kept deliberately, not fixed here): prompts only see the
+first ``_SOURCE_CHAR_LIMIT`` characters of the combined sources
+(``_CONTRADICTION_CHAR_LIMIT`` for contradiction flagging). Sources beyond
+that point do not reach the model.
 """
 
+from __future__ import annotations
+
 import json
+import logging
 import re
 from datetime import date
 from pathlib import Path
 
-import logging
 from adversarial_wiki import llm
+from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
 from adversarial_wiki.utils import slugify, extract_json
+
+logger = logging.getLogger(__name__)
+
+# Truncation limits for the combined source text sent to the model. These
+# preserve the original behaviour; raising them changes prompts and cost.
+_SOURCE_CHAR_LIMIT = 12000
+_CONTRADICTION_CHAR_LIMIT = 10000
+
+# Number of top-level steps compile_wiki reports progress for.
+_COMPILE_STEPS = 5
 
 
 # ---------------------------------------------------------------------------
@@ -26,6 +48,9 @@ def compile_wiki(
     topic_dir: Path,
     mode: str = "manual",
     source_records: list[dict] | None = None,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
 ) -> None:
     """Compile source content into a structured wiki for one side.
 
@@ -37,7 +62,14 @@ def compile_wiki(
         mode: 'manual' or 'auto' — controls article frontmatter content.
         source_records: In auto mode, list of source dicts with url/title/retrieved
             fields used to populate per-article frontmatter.
+        reporter: Receives ``progress`` events ("compile" steps 1-5 and
+            "articles" i of n); defaults to the console, which prints none.
+        cancel: Checked before every LLM call.
+
+    Raises:
+        Cancelled: If ``cancel`` is set before an LLM call.
     """
+    reporter = resolve_reporter(reporter)
     wiki_dir = topic_dir / "wiki" / side
     wiki_dir.mkdir(parents=True, exist_ok=True)
 
@@ -45,7 +77,8 @@ def compile_wiki(
     logger.info("[%s] %s sources combined (chars=%d)", side, len(sources), len(combined))
 
     # Step 1: extract concept names
-    raw_concepts = _extract_concepts(topic, side, combined)
+    reporter.progress("compile", 1, _COMPILE_STEPS, side=side)
+    raw_concepts = _extract_concepts(topic, side, combined, cancel=cancel)
     logger.debug("[%s] extracted %d raw concepts", side, len(raw_concepts))
 
     # Filter out concepts with empty slugs; deduplicate slugs
@@ -59,24 +92,29 @@ def compile_wiki(
         concepts.append((concept, s))
 
     # Step 2: write one article per concept
+    reporter.progress("compile", 2, _COMPILE_STEPS, side=side)
     written: list[tuple[str, str, str]] = []  # (slug, concept_name, summary)
-    for concept, slug in concepts:
+    for i, (concept, slug) in enumerate(concepts, start=1):
         summary = _write_article(
             topic, side, concept, slug, combined, wiki_dir,
-            mode=mode, source_records=source_records,
+            mode=mode, source_records=source_records, cancel=cancel,
         )
         written.append((slug, concept, summary))
+        reporter.progress("articles", i, len(concepts), side=side)
         logger.debug("[%s] wrote article '%s'", side, slug)
 
     # Step 3: write index.md
+    reporter.progress("compile", 3, _COMPILE_STEPS, side=side)
     _write_index(topic, side, written, wiki_dir)
     logger.info("[%s] index.md written (%d articles)", side, len(written))
 
     # Step 4: write log.md — Fix 9: log actual files written, not raw concept count
+    reporter.progress("compile", 4, _COMPILE_STEPS, side=side)
     _write_log(topic, side, sources, written, wiki_dir)
 
     # Step 5: flag contradictions within this side
-    _flag_contradictions(topic, side, combined, written, wiki_dir)
+    reporter.progress("compile", 5, _COMPILE_STEPS, side=side)
+    _flag_contradictions(topic, side, combined, written, wiki_dir, cancel=cancel)
     logger.info("[%s] compilation complete", side)
 
 
@@ -84,7 +122,13 @@ def compile_wiki(
 # Step 1 — Concept extraction
 # ---------------------------------------------------------------------------
 
-def _extract_concepts(topic: str, side: str, combined: str) -> list[str]:
+def _extract_concepts(
+    topic: str,
+    side: str,
+    combined: str,
+    *,
+    cancel: CancelToken | None = None,
+) -> list[str]:
     """Ask the LLM to identify the major concepts/entities in the sources."""
     system = (
         "You are a knowledge base architect. Your job is to identify the major "
@@ -98,11 +142,13 @@ def _extract_concepts(topic: str, side: str, combined: str) -> list[str]:
     user = (
         f"Topic: {topic}\n"
         f"Perspective: {side}\n\n"
-        f"Sources:\n{combined[:12000]}\n\n"
+        # Only the first _SOURCE_CHAR_LIMIT chars reach the model (see module docstring).
+        f"Sources:\n{combined[:_SOURCE_CHAR_LIMIT]}\n\n"
         "Return a JSON array of concept names. Example:\n"
         '["Productivity Gains", "Work-Life Balance", "Remote Collaboration Tools"]'
     )
-    response = llm.call(system, user, max_tokens=1024)
+    checkpoint(cancel)
+    response = llm.call(system, user, max_tokens=1024, cancel=cancel)
     try:
         concepts = json.loads(extract_json(response))
         if isinstance(concepts, list):
@@ -126,6 +172,8 @@ def _write_article(
     wiki_dir: Path,
     mode: str = "manual",
     source_records: list[dict] | None = None,
+    *,
+    cancel: CancelToken | None = None,
 ) -> str:
     """Write a single wiki article and return its summary."""
     system = (
@@ -145,9 +193,11 @@ def _write_article(
         f"Topic: {topic}\n"
         f"Perspective: {side}\n"
         f"Concept to write about: {concept}\n\n"
-        f"Sources:\n{combined[:12000]}"
+        # Only the first _SOURCE_CHAR_LIMIT chars reach the model (see module docstring).
+        f"Sources:\n{combined[:_SOURCE_CHAR_LIMIT]}"
     )
-    article_body = llm.call(system, user)
+    checkpoint(cancel)
+    article_body = llm.call(system, user, cancel=cancel)
 
     # Fix 4: only include URLs that actually appear in this article's body,
     # not all source URLs — gives accurate per-article attribution
@@ -242,6 +292,8 @@ def _flag_contradictions(
     combined: str,
     written: list[tuple[str, str, str]],
     wiki_dir: Path,
+    *,
+    cancel: CancelToken | None = None,
 ) -> None:
     """Ask LLM to identify contradictions within this side's sources and annotate articles."""
     system = (
@@ -254,9 +306,11 @@ def _flag_contradictions(
     )
     user = (
         f"Topic: {topic}\nPerspective: {side}\n\n"
-        f"Sources:\n{combined[:10000]}"
+        # Only the first _CONTRADICTION_CHAR_LIMIT chars reach the model.
+        f"Sources:\n{combined[:_CONTRADICTION_CHAR_LIMIT]}"
     )
-    response = llm.call(system, user, max_tokens=1024)
+    checkpoint(cancel)
+    response = llm.call(system, user, max_tokens=1024, cancel=cancel)
 
     try:
         flags = json.loads(extract_json(response))
@@ -310,4 +364,3 @@ def _extract_summary(article_body: str, concept: str) -> str:
             sentences = re.split(r"(?<=[.!?])\s+", para)
             return " ".join(sentences[:2])
     return f"Article about {concept}."
-logger = logging.getLogger(__name__)

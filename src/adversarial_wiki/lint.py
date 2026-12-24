@@ -1,16 +1,18 @@
 """Lint command — health checks for compiled wikis.
 
-Collects structural integrity issues across both sides and prints a concise
-report. Intended for CLI/CI use; returns a boolean for exit code control.
+Collects structural integrity issues across both sides and reports a concise
+pass/fail summary through a ``Reporter``. Intended for CLI/CI use; returns a
+boolean for exit code control. Lint makes no LLM or network calls.
 """
 
+from __future__ import annotations
+
 import json
+import logging
 import re
 from pathlib import Path
 
-import click
-import logging
-
+from adversarial_wiki.reporting import Reporter, resolve_reporter
 from adversarial_wiki.utils import slugify
 
 logger = logging.getLogger(__name__)
@@ -19,7 +21,7 @@ logger = logging.getLogger(__name__)
 _AUTO_REQUIRED_FIELDS = ("mode:", "compiled:")
 
 
-def run_lint(topic: str, topic_dir) -> bool:
+def run_lint(topic: str, topic_dir, *, reporter: Reporter | None = None) -> bool:
     """Run integrity checks on the compiled wikis for a topic.
 
     Checks both pro and con sides for:
@@ -33,17 +35,20 @@ def run_lint(topic: str, topic_dir) -> bool:
     Args:
         topic: Topic name.
         topic_dir: Path to the topic root directory.
+        reporter: Receives the report lines as ``log`` events; defaults to
+            the console.
 
     Returns:
         True if all checks pass, False if any issues found.
     """
+    reporter = resolve_reporter(reporter)
     topic_dir = Path(topic_dir)
     all_passed = True
 
     for side in ("pro", "con"):
         wiki_dir = topic_dir / "wiki" / side
         issues = _lint_side(side, wiki_dir)
-        _print_report(side, issues)
+        _print_report(side, issues, reporter=reporter)
         logger.info("lint side=%s issues=%d", side, len(issues))
         if issues:
             all_passed = False
@@ -182,16 +187,18 @@ def _check_frontmatter(concept_pages: list[Path]) -> list[str]:
 # Report printing
 # ---------------------------------------------------------------------------
 
-def _print_report(side: str, issues: list[str]) -> None:
-    """Print a pass/fail report for one wiki side to stdout.
+def _print_report(side: str, issues: list[str], *, reporter: Reporter | None = None) -> None:
+    """Report pass/fail for one wiki side as ``log`` lines.
 
     Args:
         side: 'pro' or 'con'.
         issues: List of issue description strings. Empty means all checks passed.
+        reporter: Receives the lines; defaults to the console (stdout).
     """
+    reporter = resolve_reporter(reporter)
     if not issues:
-        click.echo(f"[{side}] PASSED — no issues found.")
+        reporter.log(f"[{side}] PASSED — no issues found.")
     else:
-        click.echo(f"[{side}] FAILED — {len(issues)} issue(s) found:")
+        reporter.log(f"[{side}] FAILED — {len(issues)} issue(s) found:")
         for issue in issues:
-            click.echo(f"  - {issue}")
+            reporter.log(f"  - {issue}")

@@ -4,20 +4,63 @@ This module wires the Click commands and configures logging for the
 CLI process. Library modules only create module-scoped loggers; the
 CLI decides verbosity and formatting so downstream consumers can
 import the library without side-effects.
+
+Library code reports progress through ``ConsoleReporter`` and raises the
+typed errors in ``adversarial_wiki.errors``; ``_library_errors`` maps those
+to Click exceptions with the messages the CLI has always shown.
 """
+
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
 
 import click
 from dotenv import load_dotenv
-import logging
 
-from adversarial_wiki.utils import init_topic_dirs, get_topic_dir
 from adversarial_wiki.compiler import compile_wiki
+from adversarial_wiki.console import ConsoleReporter
+from adversarial_wiki.debate import run_debate
+from adversarial_wiki.errors import InvalidTopicName, WikiError
+from adversarial_wiki.lint import run_lint
 from adversarial_wiki.research import run_research
 from adversarial_wiki.sources import read_sources_from_dir
-from adversarial_wiki.debate import run_debate
-from adversarial_wiki.lint import run_lint
+from adversarial_wiki.utils import (
+    TOPICS_DIR_ENV_VAR,
+    get_topic_dir,
+    init_topic_dirs,
+    require_compiled_wikis,
+    require_topic_dir,
+)
 
 load_dotenv()
+
+
+@contextmanager
+def _library_errors() -> Iterator[None]:
+    """Translate library exceptions into Click errors for the terminal.
+
+    ``InvalidTopicName`` becomes a ``BadParameter`` on ``--topic`` (exit
+    code 2), every other ``WikiError`` a ``ClickException`` (exit code 1),
+    both carrying the library's message unchanged.
+    """
+    try:
+        yield
+    except InvalidTopicName as e:
+        raise click.BadParameter(str(e), param_hint="'--topic'") from e
+    except WikiError as e:
+        raise click.ClickException(str(e)) from e
+
+
+_topics_dir_option = click.option(
+    "--topics-dir",
+    type=click.Path(file_okay=False, path_type=Path),
+    default=None,
+    help=(
+        "Directory that holds topic folders. Defaults to "
+        f"${TOPICS_DIR_ENV_VAR} if set, otherwise ./topics."
+    ),
+)
 
 
 def _setup_logging(verbosity: int) -> None:
@@ -49,23 +92,29 @@ def cli(verbosity: int):
 @click.option("--auto", "mode", flag_value="auto", help="Autonomously research and compile wikis.")
 @click.option("--pro", "pro_stance", default=None, help="Custom pro stance description (auto mode only).")
 @click.option("--con", "con_stance", default=None, help="Custom con stance description (auto mode only).")
-def compile(topic, mode, pro_stance, con_stance):
+@_topics_dir_option
+def compile(topic, mode, pro_stance, con_stance, topics_dir):
     """Compile two opposing wikis for a topic."""
     if not mode:
         raise click.UsageError("Specify either --manual or --auto.")
 
-    try:
-        topic_dir = init_topic_dirs(topic, mode)
-    except ValueError as e:
-        raise click.BadParameter(str(e), param_hint="'--topic'")
+    reporter = ConsoleReporter()
+    with _library_errors():
+        topic_dir = init_topic_dirs(topic, mode, topics_dir)
     click.echo(f"Initialized topic directory: {topic_dir}")
 
+    with _library_errors():
+        _compile(topic, mode, pro_stance, con_stance, topic_dir, reporter)
+
+
+def _compile(topic, mode, pro_stance, con_stance, topic_dir, reporter):
+    """Body of ``compile`` after the topic directory exists."""
     if mode == "manual":
         pro_raw = topic_dir / "raw" / "pro"
         con_raw = topic_dir / "raw" / "con"
 
-        pro_sources = read_sources_from_dir(pro_raw)
-        con_sources = read_sources_from_dir(con_raw)
+        pro_sources = read_sources_from_dir(pro_raw, reporter=reporter)
+        con_sources = read_sources_from_dir(con_raw, reporter=reporter)
 
         if not pro_sources and not con_sources:
             click.echo(f"No source files found. Add files to:\n  {pro_raw}\n  {con_raw}")
@@ -73,18 +122,18 @@ def compile(topic, mode, pro_stance, con_stance):
 
         click.echo(f"Compiling wiki from {len(pro_sources)} pro source(s) and {len(con_sources)} con source(s)...")
         if pro_sources:
-            compile_wiki(topic, "pro", pro_sources, topic_dir)
+            compile_wiki(topic, "pro", pro_sources, topic_dir, reporter=reporter)
         else:
             click.echo(f"Skipping pro wiki: no source files found in {pro_raw}")
 
         if con_sources:
-            compile_wiki(topic, "con", con_sources, topic_dir)
+            compile_wiki(topic, "con", con_sources, topic_dir, reporter=reporter)
         else:
             click.echo(f"Skipping con wiki: no source files found in {con_raw}")
 
     elif mode == "auto":
         click.echo(f"Running auto research for topic: {topic}")
-        run_research(topic, pro_stance, con_stance, topic_dir)
+        run_research(topic, pro_stance, con_stance, topic_dir, reporter=reporter)
 
     click.echo("Done.")
 
@@ -92,36 +141,25 @@ def compile(topic, mode, pro_stance, con_stance):
 @cli.command()
 @click.option("--topic", required=True, help="Topic name.")
 @click.option("--question", required=True, help="Question to debate.")
-def debate(topic, question):
+@_topics_dir_option
+def debate(topic, question, topics_dir):
     """Ask a question and get a structured debate with hidden assumption surfacing."""
-    try:
-        topic_dir = get_topic_dir(topic)
-    except ValueError as e:
-        raise click.BadParameter(str(e), param_hint="'--topic'")
-
-    if not (topic_dir / "wiki" / "pro" / "index.md").exists() or \
-       not (topic_dir / "wiki" / "con" / "index.md").exists():
-        raise click.ClickException(
-            f"Wiki not compiled for topic '{topic}'. Run `compile` first."
-        )
-
-    run_debate(topic, question, topic_dir)
+    with _library_errors():
+        topic_dir = get_topic_dir(topic, topics_dir)
+        require_compiled_wikis(topic, topic_dir)
+        run_debate(topic, question, topic_dir, reporter=ConsoleReporter())
 
 
 @cli.command()
 @click.option("--topic", required=True, help="Topic name.")
-def lint(topic):
+@_topics_dir_option
+def lint(topic, topics_dir):
     """Run health checks on the compiled wikis for a topic."""
-    try:
-        topic_dir = get_topic_dir(topic)
-    except ValueError as e:
-        raise click.BadParameter(str(e), param_hint="'--topic'")
-
-    if not topic_dir.exists():
-        raise click.ClickException(f"Topic '{topic}' not found.")
+    with _library_errors():
+        topic_dir = require_topic_dir(topic, topics_dir)
 
     try:
-        passed = run_lint(topic, topic_dir)
+        passed = run_lint(topic, topic_dir, reporter=ConsoleReporter())
     except NotImplementedError:
         raise click.ClickException("The lint command is not implemented yet (coming in Stage 6).")
     raise SystemExit(0 if passed else 1)

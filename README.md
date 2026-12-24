@@ -38,6 +38,13 @@ pip install -e .
 ANTHROPIC_API_KEY=sk-ant-...
 ```
 
+**Optional settings** (environment variables, also read from `.env`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ADVERSARIAL_WIKI_MODEL` | `claude-opus-4-6` | Anthropic model ID used for every LLM call |
+| `ADVERSARIAL_WIKI_TOPICS_DIR` | `./topics` | Folder that holds all topics (the `--topics-dir` flag overrides it) |
+
 ---
 
 ## Quick start
@@ -202,6 +209,9 @@ Builds two wikis — `wiki/pro/` and `wiki/con/` — for a topic.
 | `--auto` | Autonomously search the web and compile |
 | `--pro` | Custom pro stance description (auto mode only) |
 | `--con` | Custom con stance description (auto mode only) |
+| `--topics-dir` | Folder that holds all topics (default: `$ADVERSARIAL_WIKI_TOPICS_DIR`, else `./topics`); also accepted by `debate` and `lint` |
+
+Topic names must be a single folder name that also works on Windows: no path separators, none of `: * ? " < > |`, no trailing dot, and not a reserved device name such as `CON`, `NUL`, `COM1` or `LPT1` (with or without an extension).
 
 In **manual mode**, supported source formats are `.md`, `.txt`, and `.url` (one URL per line — fetched via trafilatura).
 
@@ -410,9 +420,8 @@ MIT — see [LICENSE](LICENSE).
 
 | Package | Purpose |
 |---|---|
-| `anthropic` | LLM calls (model: `claude-opus-4-6`) |
+| `anthropic` | LLM calls (default model: `claude-opus-4-6`, override with `ADVERSARIAL_WIKI_MODEL`) |
 | `click` | CLI framework |
 | `python-dotenv` | `.env` file loading |
 | `trafilatura` | URL-to-text extraction |
 | `ddgs` | Web search via DuckDuckGo (auto mode, no API key needed) |
-| `rank-bm25` | Future: BM25 retrieval for large wikis |
