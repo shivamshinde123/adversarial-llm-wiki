@@ -16,6 +16,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"test/**/*.test.ts\"",
     "build": "node scripts/build.mjs",
+    "bundle:python": "uv run --no-project --python 3.12 python -I scripts/build_python_bundle.py",
+    "verify:python": "uv run --no-project --python 3.12 python -I scripts/build_python_bundle.py --verify resources/python",
     "check": "npm run typecheck && npm test && npm run build",
     "start": "npm run build && electron .",
     "package:dir": "npm run build && electron-builder --dir --publish never",

@@ -6,6 +6,7 @@
     "output": "release"
   },
   "files": ["dist/**/*", "package.json"],
+  "extraResources": [{ "from": "resources/python", "to": "python", "filter": ["**/*"] }],
   "asar": true,
   "npmRebuild": false,
   "publish": null,
