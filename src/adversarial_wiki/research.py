@@ -16,8 +16,15 @@ from datetime import date
 from pathlib import Path
 
 from adversarial_wiki import llm
-from adversarial_wiki.compiler import compile_wiki
-from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
+from adversarial_wiki.compiler import build_wiki
+from adversarial_wiki.fsops import staged_dir
+from adversarial_wiki.locking import topic_lock
+from adversarial_wiki.reporting import (
+    CancelToken,
+    Reporter,
+    checkpoint,
+    resolve_reporter,
+)
 from adversarial_wiki.sources import import_trafilatura
 from adversarial_wiki.utils import extract_json
 
@@ -56,10 +63,29 @@ def run_research(
             the console.
         cancel: Checked before every LLM call, search query and URL fetch.
 
+    Each side's articles and ``sources.json`` are built in a staging
+    directory and replace ``wiki/<side>/`` only when both are written. The
+    per-topic lock is held for the whole run.
+
     Raises:
         Cancelled: If ``cancel`` is set at a checkpoint.
+        TopicLocked: If another process is compiling this topic.
     """
     reporter = resolve_reporter(reporter)
+    with topic_lock(topic_dir, reporter=reporter):
+        _run_research(topic, pro_stance, con_stance, topic_dir, reporter=reporter, cancel=cancel)
+
+
+def _run_research(
+    topic: str,
+    pro_stance: str | None,
+    con_stance: str | None,
+    topic_dir: Path,
+    *,
+    reporter: Reporter,
+    cancel: CancelToken | None,
+) -> None:
+    """Body of :func:`run_research`, run while holding the topic lock."""
     pro_desc = pro_stance or f"arguments in favour of {topic}"
     con_desc = con_stance or f"arguments against {topic}"
 
@@ -86,12 +112,14 @@ def run_research(
             continue
 
         reporter.stage("compile", f"Compiling wiki from {len(sources)} source(s)...", side=side)
-        compile_wiki(
-            topic, side, sources, topic_dir, mode="auto", source_records=source_records,
-            reporter=reporter, cancel=cancel,
-        )
-
-        _write_sources_json(topic, side, source_records, topic_dir)
+        # Articles and sources.json are built together in a staging directory
+        # and replace wiki/<side>/ only when both are written.
+        with staged_dir(topic_dir / "wiki" / side) as staging:
+            build_wiki(
+                topic, side, sources, staging, mode="auto", source_records=source_records,
+                reporter=reporter, cancel=cancel,
+            )
+            _write_sources_json(topic, side, source_records, topic_dir, wiki_dir=staging)
         reporter.stage("done", "Done.", side=side)
 
 
@@ -280,6 +308,8 @@ def _write_sources_json(
     side: str,
     source_records: list[dict],
     topic_dir: Path,
+    *,
+    wiki_dir: Path | None = None,
 ) -> None:
     """Write sources.json to wiki/{side}/ with full source attribution.
 
@@ -292,8 +322,11 @@ def _write_sources_json(
         side: 'pro' or 'con'.
         source_records: List of source dicts (url, title, retrieved, used_in).
         topic_dir: Topic root directory.
+        wiki_dir: Directory to write into instead of ``wiki/<side>`` (the
+            staging directory during a compile).
     """
-    wiki_dir = topic_dir / "wiki" / side
+    if wiki_dir is None:
+        wiki_dir = topic_dir / "wiki" / side
     wiki_dir.mkdir(parents=True, exist_ok=True)
 
     # Populate used_in by scanning articles for each URL
