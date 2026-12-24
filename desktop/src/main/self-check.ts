@@ -1,0 +1,180 @@
+/**
+ * Runtime security self-check, run by CI against the packaged app with
+ * `--self-check-output=<file>`. It drives the real renderer through the real
+ * session, protocol and IPC wiring and records each result. No request
+ * leaves the machine: every probe targets a URL the shell blocks.
+ */
+import { app, type BrowserWindow, type Session } from 'electron';
+import { writeFile } from 'node:fs/promises';
+import { CONTENT_SECURITY_POLICY, RENDERER_ENTRY_URL } from './policy.ts';
+
+export interface SelfCheckResult {
+  readonly name: string;
+  readonly pass: boolean;
+  readonly detail: string;
+}
+
+export interface SelfCheckContext {
+  readonly window: BrowserWindow;
+  readonly session: Session;
+  /** External link requests that reached the confirmation step. */
+  readonly confirmRequests: readonly string[];
+  /** URLs handed to the OS; must stay empty because self-check declines every prompt. */
+  readonly openedUrls: readonly string[];
+}
+
+/** Example blocked targets. Nothing is sent: CSP and the request filter stop them first. */
+const PROBE_URL = 'https://example.com/';
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function evaluate<T>(window: BrowserWindow, code: string): Promise<T> {
+  return (await window.webContents.executeJavaScript(code, true)) as T;
+}
+
+export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResult[]> {
+  const results: SelfCheckResult[] = [];
+  const record = (name: string, pass: boolean, detail: unknown): void => {
+    results.push({ name, pass, detail: typeof detail === 'string' ? detail : JSON.stringify(detail) });
+  };
+  const attempt = async (name: string, check: () => Promise<void>): Promise<void> => {
+    try {
+      await check();
+    } catch (error) {
+      record(name, false, error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+    }
+  };
+  const { window } = ctx;
+
+  await attempt('renderer loaded from app://wiki', async () => {
+    const url = window.webContents.getURL();
+    record('renderer loaded from app://wiki', url === RENDERER_ENTRY_URL, url);
+  });
+
+  await attempt('no Node globals in renderer', async () => {
+    const types = await evaluate<string[]>(
+      window,
+      '[typeof require, typeof process, typeof module, typeof Buffer, typeof global]',
+    );
+    record('no Node globals in renderer', types.every((t) => t === 'undefined'), types);
+  });
+
+  await attempt('only window.wiki API exposed', async () => {
+    const shape = await evaluate<Record<string, unknown>>(
+      window,
+      `({
+        top: Object.keys(window.wiki),
+        app: Object.keys(window.wiki.app),
+        shell: Object.keys(window.wiki.shell),
+        frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell),
+        electron: typeof window.electron, ipcRenderer: typeof window.ipcRenderer
+      })`,
+    );
+    const pass =
+      JSON.stringify(shape) ===
+      JSON.stringify({ top: ['app', 'shell'], app: ['getInfo'], shell: ['openExternal'], frozen: true, electron: 'undefined', ipcRenderer: 'undefined' });
+    record('only window.wiki API exposed', pass, shape);
+  });
+
+  await attempt('trusted IPC round trip', async () => {
+    const info = await evaluate<Record<string, unknown>>(window, 'window.wiki.app.getInfo()');
+    record('trusted IPC round trip', info['name'] !== undefined && info['ipcContractVersion'] === 1, info);
+  });
+
+  await attempt('non-http external link refused', async () => {
+    const outcome = await evaluate<string>(
+      window,
+      `window.wiki.shell.openExternal('file:///C:/Windows/System32/calc.exe').then(() => 'accepted', (e) => 'refused: ' + e.message)`,
+    );
+    record('non-http external link refused', outcome.startsWith('refused'), outcome);
+  });
+
+  await attempt('eval blocked by CSP', async () => {
+    const outcome = await evaluate<string>(
+      window,
+      `(() => { try { eval('1 + 1'); return 'allowed'; } catch (e) { return 'blocked: ' + e.name; } })()`,
+    );
+    record('eval blocked by CSP', outcome.startsWith('blocked'), outcome);
+  });
+
+  await attempt('inline script blocked by CSP', async () => {
+    const outcome = await evaluate<string>(
+      window,
+      `new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.textContent = 'window.__inlineRan = true';
+        document.head.append(s);
+        setTimeout(() => resolve(window.__inlineRan === true ? 'ran' : 'blocked'), 200);
+      })`,
+    );
+    record('inline script blocked by CSP', outcome === 'blocked', outcome);
+  });
+
+  await attempt('remote fetch blocked', async () => {
+    const outcome = await evaluate<string>(
+      window,
+      `fetch(${JSON.stringify(PROBE_URL)}).then(() => 'loaded', (e) => 'blocked: ' + e.name)`,
+    );
+    record('remote fetch blocked', outcome.startsWith('blocked'), outcome);
+  });
+
+  await attempt('window.open denied and routed to confirmation', async () => {
+    const before = ctx.confirmRequests.length;
+    const opened = await evaluate<boolean>(window, `window.open(${JSON.stringify(PROBE_URL)}) === null`);
+    await delay(300);
+    const routed = ctx.confirmRequests.slice(before);
+    record(
+      'window.open denied and routed to confirmation',
+      opened && routed.length === 1 && routed[0] === PROBE_URL && ctx.openedUrls.length === 0,
+      { returnedNull: opened, confirmRequests: routed, openedUrls: ctx.openedUrls },
+    );
+  });
+
+  await attempt('navigation blocked', async () => {
+    await evaluate<void>(window, `location.href = ${JSON.stringify(PROBE_URL)}; undefined`);
+    await delay(500);
+    const url = window.webContents.getURL();
+    record('navigation blocked', url === RENDERER_ENTRY_URL, url);
+  });
+
+  await attempt('CSP header on every app:// response', async () => {
+    const paths = ['/index.html', '/renderer.js', '/styles.css', '/missing.js', '/../package.json'];
+    const seen: Record<string, unknown> = {};
+    let pass = true;
+    for (const p of paths) {
+      const response = await ctx.session.fetch(`app://wiki${p}`);
+      const csp = response.headers.get('content-security-policy');
+      seen[p] = { status: response.status, csp: csp === CONTENT_SECURITY_POLICY };
+      pass &&= csp === CONTENT_SECURITY_POLICY;
+    }
+    record('CSP header on every app:// response', pass, seen);
+  });
+
+  await attempt('renderer process sandboxed', async () => {
+    const pid = window.webContents.getOSProcessId();
+    const metric = app.getAppMetrics().find((m) => m.pid === pid);
+    // `sandboxed` is reported on Windows and macOS only.
+    const sandboxed = metric?.sandboxed;
+    record(
+      'renderer process sandboxed',
+      process.platform === 'linux' ? sandboxed !== false : sandboxed === true,
+      { platform: process.platform, sandboxed: sandboxed ?? 'not reported' },
+    );
+  });
+
+  return results;
+}
+
+export async function writeSelfCheckReport(file: string, results: readonly SelfCheckResult[]): Promise<boolean> {
+  const pass = results.length > 0 && results.every((r) => r.pass);
+  const report = {
+    pass,
+    electron: process.versions.electron,
+    platform: process.platform,
+    arch: process.arch,
+    packaged: app.isPackaged,
+    results,
+  };
+  await writeFile(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
+  return pass;
+}

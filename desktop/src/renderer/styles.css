@@ -1,0 +1,44 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  background: #f7f7f5;
+  color: #1d1d1b;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    background: #1b1c1e;
+    color: #e8e8e4;
+  }
+}
+
+body {
+  margin: 0;
+}
+
+.shell {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 4rem 2rem;
+  line-height: 1.5;
+}
+
+h1 {
+  margin: 0 0 0.75rem;
+  font-size: 1.75rem;
+  font-weight: 600;
+}
+
+.lede {
+  margin: 0 0 1.5rem;
+}
+
+.status {
+  font-size: 0.875rem;
+  opacity: 0.75;
+}
+
+a {
+  color: inherit;
+  text-underline-offset: 0.2em;
+}
