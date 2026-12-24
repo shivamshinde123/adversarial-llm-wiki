@@ -161,6 +161,17 @@ def recover_dir(target: Path) -> None:
         remove_tree(previous)
 
 
+def _cleanup_error(target: Path, exc: OSError, staging: Path | None = None) -> WikiSwapError:
+    """Build the error for a leftover from an earlier compile that cannot be cleaned up."""
+    where = f" The new build is in {staging}." if staging is not None else ""
+    return WikiSwapError(
+        f"Could not prepare {target}: {exc.strerror or exc} ({exc.filename or target}). "
+        "A file left over from an earlier compile is probably open in another program "
+        "(an editor such as Obsidian, a file browser, or a virus scanner). Close it and "
+        f"compile again. The previous contents are unchanged.{where}"
+    )
+
+
 def swap_in(staging: Path, target: Path) -> None:
     """Replace directory ``target`` with ``staging`` as atomically as possible.
 
@@ -171,11 +182,15 @@ def swap_in(staging: Path, target: Path) -> None:
     contents, and ``staging`` is left in place with the new contents.
 
     Raises:
-        WikiSwapError: If ``target`` could not be replaced. The message says
-            which path is held open and where the new contents are.
+        WikiSwapError: If ``target`` could not be replaced, including when a
+            leftover ``.previous`` directory cannot be cleaned up first. The
+            message says which path is held open and where the new contents are.
     """
     previous = target.with_name(target.name + PREVIOUS_SUFFIX)
-    recover_dir(target)
+    try:
+        recover_dir(target)
+    except OSError as exc:
+        raise _cleanup_error(target, exc, staging) from exc
 
     moved_aside = False
     if target.exists():
@@ -231,12 +246,20 @@ def staged_dir(target: Path) -> Iterator[Path]:
 
     Callers must hold the topic lock so two processes never share a
     staging directory.
+
+    Raises:
+        WikiSwapError: If a leftover ``.staging`` or ``.previous`` directory
+            cannot be cleaned up (typically a file in it is held open), or
+            if :func:`swap_in` cannot replace ``target``.
     """
     staging = target.with_name(target.name + STAGING_SUFFIX)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    recover_dir(target)
-    remove_tree(staging)
-    staging.mkdir()
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        recover_dir(target)
+        remove_tree(staging)
+        staging.mkdir()
+    except OSError as exc:
+        raise _cleanup_error(target, exc) from exc
     try:
         yield staging
     except BaseException:

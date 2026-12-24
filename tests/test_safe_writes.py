@@ -265,6 +265,52 @@ def test_swap_failure_restores_previous_and_keeps_new_build(tmp_path, monkeypatc
     assert "Close" in str(info.value)
 
 
+def _block_removal_of(path: Path, monkeypatch) -> None:
+    """Make deleting anything under ``path`` fail as a held-open file does on Windows."""
+    monkeypatch.setattr(fsops, "RETRY_DELAYS", ())
+    real_rmtree = fsops.shutil.rmtree
+
+    def blocked(p, *args, **kwargs):
+        if Path(p) == path:
+            raise PermissionError(errno.EACCES, "Access is denied", str(path / "a.md"))
+        return real_rmtree(p, *args, **kwargs)
+
+    monkeypatch.setattr(fsops.shutil, "rmtree", blocked)
+
+
+def test_staged_dir_reports_a_held_leftover_staging_dir_as_a_swap_error(tmp_path, monkeypatch):
+    target = tmp_path / "pro"
+    target.mkdir()
+    (target / "a.md").write_text("old", encoding="utf-8")
+    leftover = tmp_path / "pro.staging"
+    leftover.mkdir()
+    (leftover / "a.md").write_text("half", encoding="utf-8")
+    _block_removal_of(leftover, monkeypatch)
+
+    with pytest.raises(WikiSwapError) as info, staged_dir(target):
+        pytest.fail("the block must not run")  # pragma: no cover
+    assert "Close it and compile again" in str(info.value)
+    assert (target / "a.md").read_text(encoding="utf-8") == "old"
+
+
+def test_swap_in_reports_a_held_leftover_previous_dir_as_a_swap_error(tmp_path, monkeypatch):
+    target = tmp_path / "pro"
+    target.mkdir()
+    (target / "a.md").write_text("old", encoding="utf-8")
+    previous = tmp_path / "pro.previous"
+    previous.mkdir()
+    staging = tmp_path / "pro.staging"
+    staging.mkdir()
+    (staging / "a.md").write_text("new", encoding="utf-8")
+    _block_removal_of(previous, monkeypatch)
+
+    with pytest.raises(WikiSwapError) as info:
+        swap_in(staging, target)
+    assert str(staging) in str(info.value)
+    assert (target / "a.md").read_text(encoding="utf-8") == "old"
+    assert (staging / "a.md").read_text(encoding="utf-8") == "new"
+
+
 def test_swap_retries_a_transient_sharing_violation(tmp_path, monkeypatch):
     target = tmp_path / "pro"
     staging = tmp_path / "pro.staging"
