@@ -43,3 +43,23 @@ class InvalidTopicName(WikiError, ValueError):
     Subclasses ``ValueError`` so callers that caught ``ValueError`` from
     topic validation before this type existed keep working.
     """
+
+
+class TopicLocked(WikiError):
+    """Another process is compiling the same topic right now."""
+
+
+class WikiSwapError(WikiError):
+    """A freshly compiled wiki could not replace the previous one.
+
+    The previous wiki is left in place; the message says which directory
+    holds the new build and what to close before trying again.
+    """
+
+
+class DebateNotFound(WikiError):
+    """No debate with the requested id exists for the topic."""
+
+
+class DebateStateError(WikiError):
+    """A debate cannot take another round (no state, finished, bad input)."""

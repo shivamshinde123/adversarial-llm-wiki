@@ -4,6 +4,10 @@ Transforms raw sources into a structured per‑side wiki (articles + index + log
 using the LLM to extract concepts and write article bodies. Public API is
 `compile_wiki()`; helpers remain module‑private.
 
+Compiles are atomic per side: :func:`compile_wiki` builds the new wiki in a
+staging directory and swaps it in only on success, under the per-topic lock
+(see ``fsops`` and ``locking``).
+
 Progress is reported through a ``Reporter`` (``progress`` events only, so the
 CLI output is unchanged) and a ``CancelToken`` is checked before every LLM
 call.
@@ -23,8 +27,15 @@ from datetime import date
 from pathlib import Path
 
 from adversarial_wiki import llm
-from adversarial_wiki.reporting import CancelToken, Reporter, checkpoint, resolve_reporter
-from adversarial_wiki.utils import slugify, extract_json
+from adversarial_wiki.fsops import staged_dir
+from adversarial_wiki.locking import topic_lock
+from adversarial_wiki.reporting import (
+    CancelToken,
+    Reporter,
+    checkpoint,
+    resolve_reporter,
+)
+from adversarial_wiki.utils import extract_json, slugify
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +65,11 @@ def compile_wiki(
 ) -> None:
     """Compile source content into a structured wiki for one side.
 
+    The new wiki is built in ``wiki/<side>.staging/`` and replaces
+    ``wiki/<side>/`` only once every step has succeeded, so a failed or
+    cancelled compile leaves the previous wiki untouched and pages from
+    earlier compiles do not linger. The per-topic lock is held throughout.
+
     Args:
         topic: Topic name.
         side: 'pro' or 'con'.
@@ -68,9 +84,39 @@ def compile_wiki(
 
     Raises:
         Cancelled: If ``cancel`` is set before an LLM call.
+        TopicLocked: If another process is compiling this topic.
+        WikiSwapError: If the new wiki could not replace the old one.
     """
     reporter = resolve_reporter(reporter)
-    wiki_dir = topic_dir / "wiki" / side
+    with (
+        topic_lock(topic_dir, reporter=reporter),
+        staged_dir(topic_dir / "wiki" / side) as staging,
+    ):
+        build_wiki(
+            topic, side, sources, staging, mode=mode, source_records=source_records,
+            reporter=reporter, cancel=cancel,
+        )
+
+
+def build_wiki(
+    topic: str,
+    side: str,
+    sources: list[tuple[str, str]],
+    wiki_dir: Path,
+    mode: str = "manual",
+    source_records: list[dict] | None = None,
+    *,
+    reporter: Reporter | None = None,
+    cancel: CancelToken | None = None,
+) -> None:
+    """Write one side's wiki into ``wiki_dir`` (no locking, no staging).
+
+    This is the body of :func:`compile_wiki`; callers that add files of
+    their own before the swap (auto research writes ``sources.json``) call
+    it inside :func:`adversarial_wiki.fsops.staged_dir` while holding
+    :func:`adversarial_wiki.locking.topic_lock`.
+    """
+    reporter = resolve_reporter(reporter)
     wiki_dir.mkdir(parents=True, exist_ok=True)
 
     combined = _combine_sources(sources)

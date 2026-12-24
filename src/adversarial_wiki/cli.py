@@ -23,6 +23,7 @@ from adversarial_wiki.console import ConsoleReporter
 from adversarial_wiki.debate import run_debate
 from adversarial_wiki.errors import InvalidTopicName, WikiError
 from adversarial_wiki.lint import run_lint
+from adversarial_wiki.locking import topic_lock
 from adversarial_wiki.research import run_research
 from adversarial_wiki.sources import read_sources_from_dir
 from adversarial_wiki.utils import (
@@ -103,7 +104,10 @@ def compile(topic, mode, pro_stance, con_stance, topics_dir):
         topic_dir = init_topic_dirs(topic, mode, topics_dir)
     click.echo(f"Initialized topic directory: {topic_dir}")
 
-    with _library_errors():
+    # The lock is held for the whole compile (both sides, and source
+    # fetching) so a second compile of this topic, from the CLI or the app,
+    # fails fast.
+    with _library_errors(), topic_lock(topic_dir, reporter=reporter):
         _compile(topic, mode, pro_stance, con_stance, topic_dir, reporter)
 
 
