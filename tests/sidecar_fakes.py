@@ -39,39 +39,7 @@ import sys
 import time
 from types import SimpleNamespace
 
-ARTICLE = "# {title}\n\nA fake article about {title}. See [[alpha-concept]].\n"
-ASSUMPTIONS = (
-    "### Wiki A assumes:\nGrowth matters most.\n\n"
-    "### Wiki B assumes:\nRisk matters most.\n\n"
-    "## Before You Decide, Answer These\n"
-    "1. What is your horizon?\n2. What is your budget?\n3. Who is affected?"
-)
-FOLLOWUPS = "1. Deeper one?\n2. Deeper two?\n3. Deeper three?"
-
-
-def _respond(system: str, user: str) -> str:
-    if "knowledge base architect" in system:
-        return '["Alpha Concept", "Beta Concept"]'
-    if "web search queries" in system:
-        return '["fake query one", "fake query two"]'
-    if "factual contradictions" in system:
-        return "[]"
-    if "retrieval assistant" in system:
-        return '["alpha-concept"]'
-    if "arguing the pro" in system:
-        return "Pro argues from [[alpha-concept]]."
-    if "arguing the con" in system:
-        return "Con argues from [[alpha-concept]]."
-    if "examining a structured debate" in system:
-        return ASSUMPTIONS
-    if "deepening a structured debate" in system:
-        return FOLLOWUPS
-    title = "Concept"
-    for line in user.splitlines():
-        if line.lower().startswith("concept to write about:"):
-            title = line.split(":", 1)[1].strip() or title
-            break
-    return ARTICLE.format(title=title)
+from adversarial_wiki.fakes import respond as _respond  # canned answers shared with --fake
 
 
 def _record(entry: dict) -> None:

@@ -24,6 +24,14 @@ adversarial-wiki serve --stdio
   the only transport. `adversarial-wiki serve` without `--stdio` is a usage
   error (exit code 2).
 - `-v` logs at info level and `-vv` at debug level. Logs always go to stderr.
+- `--fake` (module form only) starts the helper in **fake mode**: the
+  Anthropic client, DuckDuckGo search and page fetches are replaced by the
+  offline fakes in `src/adversarial_wiki/fakes.py`, so compile, debate and
+  lint run end to end with no network and no cost. Any well-formed key passed
+  to `configure` is accepted and never sent anywhere. `--fake-delay SECONDS`
+  (0 to 60, only with `--fake`) makes each simulated model call take that
+  long, so cancellation can be tested. Fake mode is off by default; the
+  desktop app turns it on only for its CI-gated helper smoke test.
 - With the CLI form, put `-v` before `serve`: `adversarial-wiki -v serve --stdio`.
 - The helper exits with code 0 when stdin closes. Jobs still running are
   cancelled and get up to 5 seconds to stop at a checkpoint.
@@ -111,7 +119,8 @@ also accept `null`. In results, `topic` is the topic name after validation
 Handshake. Send it first to check that the helper speaks this protocol version.
 
 - **Params:** none.
-- **Result:** `{"protocol": 1, "version": "<adversarial-wiki package version>"}`
+- **Result:** `{"protocol": 1, "version": "<adversarial-wiki package version>", "fake": bool}`
+  - `fake` is true only when the helper was started with `--fake`.
 
 ### `configure`
 
@@ -388,6 +397,3 @@ ignore fields they do not know.
   token. Optional for issue I.
 - **Checking the key:** there is no `models.list`-style key check. The
   settings screen (issue F) may add one.
-- **Fake mode:** this package has no built-in fake LLM or search. The contract
-  tests use `tests/sidecar_fakes.py`. Issue E adds a fake mode for
-  packaged-build smoke tests.

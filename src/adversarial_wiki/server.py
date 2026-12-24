@@ -540,11 +540,14 @@ class Server:
     Args:
         writer: Where responses and events go.
         redactor: Told about the API key ``configure`` receives.
+        fake: Whether fake mode (``--fake``) replaced the model and web
+            access; reported by ``hello``.
     """
 
-    def __init__(self, writer: MessageWriter, redactor: Redactor) -> None:
+    def __init__(self, writer: MessageWriter, redactor: Redactor, *, fake: bool = False) -> None:
         self._writer = writer
         self._redactor = redactor
+        self._fake = fake
         self._lock = threading.Lock()
         self._jobs_by_topic: dict[str, _Job] = {}
         self._jobs_by_id: dict[str, _Job] = {}
@@ -733,7 +736,7 @@ class Server:
 
     def _hello(self, request_id: int | str, params: dict) -> dict:
         _check_params(params, {})
-        return {"protocol": PROTOCOL_VERSION, "version": package_version()}
+        return {"protocol": PROTOCOL_VERSION, "version": package_version(), "fake": self._fake}
 
     def _configure(self, request_id: int | str, params: dict) -> dict:
         _check_params(params, {
@@ -1186,12 +1189,16 @@ def _setup_logging(stream: TextIO | io.TextIOBase, verbosity: int) -> None:
     root.setLevel(level)
 
 
-def run(verbosity: int = 0) -> int:
+def run(verbosity: int = 0, *, fake: bool = False, fake_delay: float = 0.0) -> int:
     """Run the helper on this process's stdin and stdout; return an exit code.
 
     Args:
         verbosity: 0 logs warnings, 1 adds info, 2 or more adds debug. Logs
             always go to stderr.
+        fake: Replace the Anthropic client, web search and page fetch with
+            the offline fakes in :mod:`adversarial_wiki.fakes`. For smoke
+            tests of the packaged app only; off by default.
+        fake_delay: Seconds each fake model call takes (fake mode only).
     """
     redactor = Redactor()
     protocol_out = _claim_stdout()
@@ -1202,8 +1209,12 @@ def run(verbosity: int = 0) -> int:
     # The desktop app supplies the key through `configure`; a key in the
     # environment (or a .env file the CLI loaded) is not used.
     os.environ.pop(_API_KEY_ENV_VAR, None)
+    if fake:
+        from adversarial_wiki import fakes
 
-    server = Server(MessageWriter(protocol_out, redactor), redactor)
+        fakes.install(delay=fake_delay)
+
+    server = Server(MessageWriter(protocol_out, redactor), redactor, fake=fake)
     logger.info("helper started (protocol %d, version %s, pid %d)",
                 PROTOCOL_VERSION, package_version(), os.getpid())
     stdin = sys.stdin.buffer if sys.stdin is not None else open(0, "rb", closefd=False)  # noqa: SIM115
@@ -1225,8 +1236,16 @@ def main(argv: list[str] | None = None) -> int:
                         help="Serve on stdin/stdout (the default and only transport).")
     parser.add_argument("-v", "--verbose", action="count", default=0,
                         help="Log more to stderr (-v info, -vv debug).")
+    parser.add_argument("--fake", action="store_true",
+                        help="Simulate the model, web search and page fetches (smoke tests only).")
+    parser.add_argument("--fake-delay", type=float, default=0.0, metavar="SECONDS",
+                        help="With --fake: seconds each simulated model call takes.")
     args = parser.parse_args(argv)
-    return run(verbosity=args.verbose)
+    if args.fake_delay and not args.fake:
+        parser.error("--fake-delay requires --fake")
+    if not 0.0 <= args.fake_delay <= 60.0:
+        parser.error("--fake-delay must be between 0 and 60 seconds")
+    return run(verbosity=args.verbose, fake=args.fake, fake_delay=args.fake_delay)
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised through subprocess tests
