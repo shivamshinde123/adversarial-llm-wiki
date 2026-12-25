@@ -5,11 +5,14 @@
  * Python helper process (started at launch, stopped before quit), and keeps
  * the settings and the encrypted API key (see `settings-service.ts`).
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, safeStorage, session, shell } from 'electron';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { IPC_CONTRACT_VERSION, type AppInfo } from '../shared/ipc-contract.ts';
+import type { CompileEvent } from '../shared/compile-contract.ts';
+import { IPC_CONTRACT_VERSION, IPC_EVENT_CHANNELS, type AppInfo } from '../shared/ipc-contract.ts';
+import { SOURCE_EXTENSIONS } from '../shared/topics-contract.ts';
+import { CompileService } from './compile-service.ts';
 import { createExternalLinkOpener } from './external-links.ts';
 import { hardenSession, hardenWebContents } from './harden.ts';
 import { helperCommand, helperEnvironment, HelperProcess } from './helper-process.ts';
@@ -141,6 +144,29 @@ async function chooseWorkspaceFolder(defaultPath: string): Promise<string | null
   return chosen !== undefined && path.isAbsolute(chosen) ? chosen : null;
 }
 
+async function chooseSourceFiles(): Promise<readonly string[] | null> {
+  if (selfCheckOutput !== null) return null;
+  const options = {
+    title: 'Add source files',
+    buttonLabel: 'Add',
+    filters: [{ name: 'Sources (.md, .txt, .url)', extensions: SOURCE_EXTENSIONS.map((ext) => ext.slice(1)) }],
+    properties: ['openFile' as const, 'multiSelections' as const, 'dontAddToRecent' as const],
+  };
+  const result =
+    mainWindow !== null ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+  if (result.canceled) return null;
+  return result.filePaths.filter((chosen) => path.isAbsolute(chosen));
+}
+
+/** Sends a compile step to the app window only: never to an untrusted or closed WebContents. */
+function sendCompileEvent(event: CompileEvent): void {
+  const window = mainWindow;
+  if (window === null || window.isDestroyed()) return;
+  const contents = window.webContents;
+  if (contents.isDestroyed() || !trustedWebContentsIds.has(contents.id)) return;
+  contents.send(IPC_EVENT_CHANNELS.compileEvent, event);
+}
+
 function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200,
@@ -269,6 +295,14 @@ if (!app.requestSingleInstanceLock()) {
         },
         settings: service,
         topics: new TopicsService({ helper: () => helper, log: log.info }),
+        compile: new CompileService({
+          helper: () => helper,
+          keyConfigured: async () => (await service.view()).apiKey.configured,
+          isOnline: () => net.isOnline(),
+          sendEvent: sendCompileEvent,
+          chooseFiles: chooseSourceFiles,
+          log: log.info,
+        }),
         trustedWebContentsIds,
         onRejected: (channel, reason) => log.warn(`[ipc] rejected ${channel}: ${reason}`),
         onFailed: (channel, error) => log.error(`[ipc] ${channel} failed: ${describe(error)}`),

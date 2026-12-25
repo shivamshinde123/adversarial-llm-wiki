@@ -21,6 +21,7 @@ import { KEY_FILE_NAME, KeyStore } from '../src/main/key-store.ts';
 import { createFileLogger } from '../src/main/logger.ts';
 import { SettingsService } from '../src/main/settings-service.ts';
 import { TopicsService } from '../src/main/topics-service.ts';
+import { CompileService } from '../src/main/compile-service.ts';
 import { SettingsStore } from '../src/main/settings-store.ts';
 import { containsSecret, FakeSafeStorage, type FakeSafeStorageOptions } from './fixtures/fake-safe-storage.ts';
 
@@ -100,6 +101,14 @@ function world(storage: FakeSafeStorageOptions = {}, platform: NodeJS.Platform =
     openLogs: async () => true,
     settings: service,
     topics: new TopicsService({ helper: () => helper, log: logger.info }),
+    compile: new CompileService({
+      helper: () => helper,
+      keyConfigured: async () => (await service.view()).apiKey.configured,
+      isOnline: () => true,
+      sendEvent: () => {},
+      chooseFiles: async () => null,
+      log: logger.info,
+    }),
     trustedWebContentsIds: new Set([TRUSTED_ID]),
     onRejected: (channel, reason) => logger.warn(`[ipc] rejected ${channel}: ${reason}`),
     onFailed: (channel, error) => logger.error(`[ipc] ${channel} failed: ${String(error)}`),

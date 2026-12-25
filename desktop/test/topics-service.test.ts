@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { IpcValidationError, type IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi, type WikiApi } from '../src/shared/renderer-api.ts';
 import { HelperError, helperCommand, helperEnvironment, HelperProcess } from '../src/main/helper-process.ts';
+import type { CompileHandlers } from '../src/main/compile-service.ts';
 import { createIpcHandlers, type InvokeEventLike, type SettingsHandlers } from '../src/main/ipc.ts';
 import type { HelperClient } from '../src/main/settings-service.ts';
 import { MalformedReplyError, TopicsService } from '../src/main/topics-service.ts';
@@ -126,6 +127,7 @@ describe('topic library against the real helper (fake mode)', { skip: python ===
       openLogs: async () => false,
       settings: {} as SettingsHandlers,
       topics: new TopicsService({ helper: () => helper }),
+      compile: {} as CompileHandlers,
       trustedWebContentsIds: new Set([1]),
       onFailed: (_channel, error) => failures.push(error),
     });

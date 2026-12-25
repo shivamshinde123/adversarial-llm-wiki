@@ -74,7 +74,7 @@ def _cli_compile(tmp_path: Path, topic: str, mode: str) -> Path:
     env = {k: v for k, v in os.environ.items() if not k.startswith("ADVERSARIAL_WIKI_")}
     env["ANTHROPIC_API_KEY"] = KEY
     completed = subprocess.run(
-        [sys.executable, "-I", "-c", CLI, "compile", "--topic", topic, f"--{mode}",
+        [sys.executable, "-I", "-X", "utf8", "-c", CLI, "compile", "--topic", topic, f"--{mode}",
          "--topics-dir", str(topics_dir)],
         cwd=tmp_path, env=env, capture_output=True, text=True, timeout=TIMEOUT * 2,
     )
