@@ -13,6 +13,13 @@ import { fileURLToPath } from 'node:url';
  */
 export const STORED_CLI_TOPICS = fileURLToPath(new URL('./cli-topics', import.meta.url));
 
+/**
+ * Topics with known lint issues of every kind the CLI reports, plus a clean
+ * one, stored the same way. `lint-expected.json` lists their issues; the
+ * Python suite checks that list against `adversarial-wiki lint`.
+ */
+export const STORED_LINT_TOPICS = fileURLToPath(new URL('./lint-topics', import.meta.url));
+
 const STORED_CON = 'con-side';
 
 function renameConSides(dir: string): void {
@@ -24,11 +31,18 @@ function renameConSides(dir: string): void {
   }
 }
 
-/** Copy the fixture topics into `target` (created if needed) in the CLI layout. */
-export function copyCliTopics(target: string): string {
-  cpSync(STORED_CLI_TOPICS, target, { recursive: true });
+/** Copy the fixture topics (by default the CLI topics) into `target` (created if needed) in the CLI layout. */
+export function copyCliTopics(target: string, stored: string = STORED_CLI_TOPICS): string {
+  cpSync(stored, target, { recursive: true });
   renameConSides(target);
   return target;
+}
+
+/** A copy of the lint fixture topics in the CLI layout, in a temporary folder removed when the process exits. */
+export function materializeLintTopics(): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'lint-topics-'));
+  process.once('exit', () => rmSync(root, { recursive: true, force: true }));
+  return copyCliTopics(path.join(root, 'topics'), STORED_LINT_TOPICS);
 }
 
 let shared: string | null = null;

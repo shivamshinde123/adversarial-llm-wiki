@@ -1,7 +1,8 @@
 """The desktop Health tab (helper ``lint.run``) reports what ``adversarial-wiki lint`` prints.
 
 The fixture topics in ``desktop/test/fixtures/lint-topics`` have known lint
-issues of every kind the CLI reports (plus one clean topic). They are stored
+issues of every kind the CLI reports (plus one clean topic), listed in
+``desktop/test/fixtures/lint-expected.json``. They are stored
 with the Con side as ``con-side/`` because ``con`` is a Windows reserved
 device name that Git for Windows will not check out; each test copies them
 into the CLI layout first, as ``desktop/test/fixtures/cli-topics.ts`` does.
@@ -13,6 +14,7 @@ model or network call, so neither run needs one.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -27,38 +29,19 @@ from tests.test_server import TIMEOUT, Sidecar
 
 REPO = Path(__file__).resolve().parent.parent
 STORED = REPO / "desktop" / "test" / "fixtures" / "lint-topics"
-TOPICS = ("lint-auto", "lint-clean", "lint-empty", "lint-manual")
 
 CLI = "from adversarial_wiki.cli import cli\ncli(prog_name='adversarial-wiki')\n"
 
-# What the fixtures are known to contain: (message, page) per side.
+# What the fixtures are known to contain, per side, as (message, page). The
+# desktop tests read the same file, so the Health tab is checked against it too.
 EXPECTED = {
-    "lint-manual": {
-        "pro": [
-            ("Orphaned page: orphan-notes.md (not referenced in index.md)", "orphan-notes.md"),
-            ("Broken link in index.md: [[Missing Concept]]", "index.md"),
-            ("Broken link in four-day-week.md: [[nowhere-page]]", "four-day-week.md"),
-            ("Broken link in retention-gains.md: [[<img src=x onerror=alert(1)>]]", "retention-gains.md"),
-        ],
-        "con": [
-            ("index.md is missing", None),
-            ("Broken link in hidden-costs.md: [[coverage-gaps]]", "hidden-costs.md"),
-        ],
-    },
-    "lint-auto": {
-        "pro": [
-            ("sources.json: used_in 'ghost-article.md' does not exist", None),
-            ("audit-trails.md: missing frontmatter", "audit-trails.md"),
-            ("cited-claims.md: frontmatter missing 'compiled'", "cited-claims.md"),
-        ],
-        "con": [("sources.json is malformed or unreadable", None)],
-    },
-    "lint-empty": {
-        "pro": [("wiki/pro/ has no concept pages", None)],
-        "con": [("wiki/con/ does not exist", None)],
-    },
-    "lint-clean": {"pro": [], "con": []},
+    topic: {side: [(i["message"], i["page"]) for i in issues] for side, issues in sides.items()}
+    for topic, sides in json.loads(
+        (REPO / "desktop" / "test" / "fixtures" / "lint-expected.json").read_text(encoding="utf-8")
+    ).items()
 }
+
+TOPICS = tuple(sorted(EXPECTED))
 
 _HEADER = re.compile(r"^\[(pro|con)\] (PASSED|FAILED) — ")
 
@@ -100,6 +83,7 @@ def _parse_cli(stdout: str) -> dict[str, dict]:
 
 
 def test_fixtures_hold_the_known_issues(topics_dir):
+    assert sorted(p.name for p in topics_dir.iterdir()) == list(TOPICS)
     for topic, sides in EXPECTED.items():
         details = lint_topic_details(topics_dir / topic)
         assert {side: [tuple(i) for i in issues] for side, issues in details.items()} == sides, topic
