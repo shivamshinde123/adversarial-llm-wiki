@@ -85,6 +85,8 @@ interface TopicState {
   drop: Record<WikiSide, { text: string; tone: Tone; rejected: string[] }>;
   /** Mode chosen for a never-compiled topic. */
   chosenMode: TopicMode;
+  /** Side descriptions typed for this topic's web research; kept per topic. */
+  descriptions: Record<WikiSide, string>;
 }
 
 export interface CompileScreenOptions {
@@ -200,9 +202,9 @@ export class CompileScreen {
   }
 
   /** Fills the side descriptions of a topic built by web research, as the start screen asked. */
-  setSideDescriptions(pro: string | null, con: string | null): void {
-    this.#ui.side.pro.stance.value = pro ?? '';
-    this.#ui.side.con.stance.value = con ?? '';
+  setSideDescriptions(topic: string, pro: string | null, con: string | null): void {
+    this.#state(topic).descriptions = { pro: pro ?? '', con: con ?? '' };
+    if (this.#isShown(topic)) this.#renderDescriptions(this.#state(topic));
   }
 
   // -- state -------------------------------------------------------------------------
@@ -220,6 +222,7 @@ export class CompileScreen {
         result: null,
         drop: { pro: { text: '', tone: 'info', rejected: [] }, con: { text: '', tone: 'info', rejected: [] } },
         chosenMode: 'auto',
+        descriptions: { pro: '', con: '' },
       };
       this.#states.set(key, state);
     }
@@ -253,10 +256,15 @@ export class CompileScreen {
     ui.manual.hidden = mode !== 'manual';
     ui.auto.hidden = mode !== 'auto';
     for (const side of WIKI_SIDES) this.#renderSources(side);
+    this.#renderDescriptions(state);
     this.#renderDrop('pro', state);
     this.#renderDrop('con', state);
     this.#renderJob(state);
     this.#renderActions();
+  }
+
+  #renderDescriptions(state: TopicState): void {
+    for (const side of WIKI_SIDES) this.#ui.side[side].stance.value = state.descriptions[side];
   }
 
   #renderSources(side: WikiSide): void {
@@ -437,7 +445,9 @@ export class CompileScreen {
     const state = this.#state(topic.name);
     if (state.running) return;
     const mode = this.#mode();
-    const stance = (side: WikiSide) => (mode === 'auto' ? this.#ui.side[side].stance.value : null);
+    // The fields show this topic's descriptions; take what is in them now.
+    for (const side of WIKI_SIDES) state.descriptions[side] = this.#ui.side[side].stance.value;
+    const stance = (side: WikiSide) => (mode === 'auto' ? state.descriptions[side] : null);
     state.running = true;
     state.cancelling = false;
     state.shown = true;
@@ -586,6 +596,10 @@ export class CompileScreen {
       });
     }
     for (const side of WIKI_SIDES) {
+      ui.side[side].stance.addEventListener('input', () => {
+        const topic = this.#topic;
+        if (topic !== null) this.#state(topic.name).descriptions[side] = ui.side[side].stance.value;
+      });
       const zone = ui.side[side].zone;
       ui.side[side].choose.addEventListener('click', () => void this.#choose(side));
       zone.addEventListener('dragover', (event) => {

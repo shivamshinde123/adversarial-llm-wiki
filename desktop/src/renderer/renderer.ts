@@ -139,7 +139,7 @@ const library = new Library({
   onCreated: async (created) => {
     library.selectSection('compile', true);
     if (created.mode !== 'auto') return;
-    compileScreen?.setSideDescriptions(created.proStance, created.conStance);
+    compileScreen?.setSideDescriptions(created.name, created.proStance, created.conStance);
     if (compileScreen !== null && compileScreen.blockedReason() === null) await compileScreen.start();
   },
 });

@@ -225,13 +225,34 @@ describe('Sources and building screen', () => {
     assert.equal(text('compile-start'), COMPILE_SCREEN_MESSAGES.rebuild);
     screen.show(topic('web', 'auto'));
     assert.equal(text('compile-start'), COMPILE_SCREEN_MESSAGES.buildAuto);
-    screen.setSideDescriptions('it saves commuting time', null);
+    screen.setSideDescriptions('web', 'it saves commuting time', null);
     assert.equal($<HTMLTextAreaElement>('side-name-pro').value, 'it saves commuting time');
     assert.equal($<HTMLTextAreaElement>('side-name-con').value, '');
     // The scripted compile never ends in this test; only the request matters.
     void screen.start();
     await settle();
     assert.deepEqual(calls[0], [IPC_CHANNELS.compileStart, ['web', { mode: 'auto', proStance: 'it saves commuting time', conStance: null }]]);
+  });
+
+  it('keeps side descriptions with the topic they were typed for', async () => {
+    const { screen, calls, $ } = setup();
+    screen.show(topic('first', 'auto'));
+    const pro = $<HTMLTextAreaElement>('side-name-pro');
+    pro.value = 'cities should ban cars';
+    pro.dispatchEvent(new pro.ownerDocument.defaultView!.Event('input'));
+    screen.show(topic('second', 'auto'));
+    assert.equal(pro.value, '');
+    void screen.start();
+    await settle();
+    assert.deepEqual(calls.at(-1), [IPC_CHANNELS.compileStart, ['second', { mode: 'auto', proStance: null, conStance: null }]]);
+    screen.show(topic('first', 'auto'));
+    assert.equal(pro.value, 'cities should ban cars');
+    // Filled for a topic that is not shown, the fields stay as they are until it is.
+    screen.setSideDescriptions('third', 'a', 'b');
+    assert.equal(pro.value, 'cities should ban cars');
+    screen.show(topic('third', 'auto'));
+    assert.equal(pro.value, 'a');
+    assert.equal($<HTMLTextAreaElement>('side-name-con').value, 'b');
   });
 
   it('a partial success names the side that was skipped', async () => {
