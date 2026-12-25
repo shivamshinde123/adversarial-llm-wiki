@@ -635,7 +635,7 @@ def test_topics_create_rejects_reserved_and_unsafe_names_over_the_pipe(spawn, to
         assert sc.error("topics.create", {"topic": name, "mode": "manual"})["code"] == "invalid_topic_name", name
     created = sc.result("topics.create", {"topic": "Remote Work", "mode": "auto"})
     assert created == {"name": "Remote Work", "mode": None, "compiled": {"pro": False, "con": False},
-                       "debates": 0, "busy": False}
+                       "last_compiled": None, "debates": 0, "busy": False}
     assert sc.error("topics.create", {"topic": "Remote Work", "mode": "auto"})["code"] == "topic_exists"
     assert sc.error("topics.create", {"topic": "remote work", "mode": "auto"})["code"] == "topic_exists"
     assert sc.error("topics.get", {"topic": "nope"})["code"] == "topic_not_found"
@@ -668,6 +668,96 @@ def test_sources_add_and_remove_validate_names_and_content(spawn, topics_dir):
     assert sc.result("sources.remove", {**base, "filename": "links.url"})["removed"] is True
     assert sc.error("sources.remove", {**base, "filename": "links.url"})["code"] == "source_not_found"
     assert sc.close() == 0
+
+
+# ---------------------------------------------------------------------------
+# Wiki pages (topic library and wiki browser; issue #28)
+# ---------------------------------------------------------------------------
+
+def _cli_shaped_topic(topics_dir: Path) -> Path:
+    """A manual topic laid out exactly as `adversarial-wiki compile --manual` writes it."""
+    topic_dir = topics_dir / "cli-topic"
+    for side in ("pro", "con"):
+        (topic_dir / "raw" / side).mkdir(parents=True)
+        wiki = topic_dir / "wiki" / side
+        wiki.mkdir(parents=True)
+        (wiki / "index.md").write_text(f"# cli-topic — {side.capitalize()} Wiki Index\n\n## [[remote-pay]]\n\nSummary.\n",
+                                       encoding="utf-8")
+        (wiki / "remote-pay.md").write_text("---\naliases:\n  - \"Remote Pay\"\ncompiled: 2026-04-08\nmode: manual\n---\n"
+                                            "# Remote Pay\n\nBody <script>alert(1)</script>\n", encoding="utf-8")
+        (wiki / "log.md").write_text("# Compilation Log\n", encoding="utf-8")
+    return topic_dir
+
+
+def test_wiki_read_returns_pages_of_a_cli_shaped_topic(spawn, topics_dir):
+    topic_dir = _cli_shaped_topic(topics_dir)
+    stamp = 1_767_000_000  # 2025-12-29T09:20:00Z
+    os.utime(topic_dir / "wiki" / "pro" / "index.md", (stamp, stamp))
+    os.utime(topic_dir / "wiki" / "con" / "index.md", (stamp - 60, stamp - 60))
+    sc = spawn(fake=False)
+    sc.result("configure", {"topics_dir": str(topics_dir)})
+
+    listed = sc.result("topics.list")["topics"]
+    assert [(t["name"], t["mode"], t["last_compiled"]) for t in listed] == [
+        ("cli-topic", "manual", "2025-12-29T09:20:00Z"),
+    ]
+    info = sc.result("topics.get", {"topic": "cli-topic"})
+    assert info["last_compiled"] == "2025-12-29T09:20:00Z"
+    assert info["sides"]["con"]["pages"] == ["index.md", "log.md", "remote-pay.md"]
+
+    page = sc.result("wiki.read", {"topic": "cli-topic", "side": "con", "page": "remote-pay.md"})
+    assert set(page) == {"topic", "side", "page", "content", "modified"}
+    assert page["content"].startswith("---\naliases:")
+    assert "<script>alert(1)</script>" in page["content"]  # returned as data; the app sanitizes it
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", page["modified"])
+    assert sc.result("wiki.read", {"topic": "cli-topic", "side": "pro", "page": "log.md"})["content"] == \
+        "# Compilation Log\n"
+    assert sc.close() == 0
+
+
+def test_wiki_read_refuses_paths_symlinks_and_missing_pages(spawn, topics_dir, tmp_path):
+    topic_dir = _cli_shaped_topic(topics_dir)
+    secret = tmp_path / "secret.md"
+    secret.write_text("outside the topics folder", encoding="utf-8")
+    wiki = topic_dir / "wiki" / "pro"
+    linked = True
+    try:
+        (wiki / "linked.md").symlink_to(secret)
+    except OSError:  # Windows without symlink rights
+        linked = False
+    (wiki / "folder.md").mkdir()
+    sc = spawn(fake=False)
+    sc.result("configure", {"topics_dir": str(topics_dir)})
+    base = {"topic": "cli-topic", "side": "pro"}
+
+    for page in ["../../../secret.md", "..", "a/b.md", "a\\b.md", ".hidden.md", "con.md", "notes.txt",
+                 "x?.md", "", " index.md"]:
+        error = sc.error("wiki.read", {**base, "page": page})
+        assert error["code"] == "invalid_params" and error["data"] == {"param": "page"}, page
+    assert sc.error("wiki.read", {**base, "side": "both", "page": "index.md"})["code"] == "invalid_params"
+    missing = sc.error("wiki.read", {**base, "page": "nope.md"})
+    assert missing["code"] == "page_not_found" and missing["data"] == {"page": "nope.md", "side": "pro"}
+    assert sc.error("wiki.read", {**base, "page": "folder.md"})["code"] == "page_not_found"
+    if linked:
+        assert sc.error("wiki.read", {**base, "page": "linked.md"})["code"] == "page_not_found"
+    assert sc.error("wiki.read", {"topic": "nope", "side": "pro", "page": "index.md"})["code"] == "topic_not_found"
+    assert sc.error("wiki.read", {"topic": "CON", "side": "pro", "page": "index.md"})["code"] == \
+        "invalid_topic_name"
+    assert b"outside the topics folder" not in sc.stdout
+    assert sc.close() == 0
+
+
+def test_wiki_read_refuses_oversized_pages_and_replaces_bad_bytes(tmp_path, monkeypatch):
+    srv, out = _in_process(tmp_path)
+    wiki = _cli_shaped_topic(tmp_path / "topics") / "wiki" / "pro"
+    (wiki / "bytes.md").write_bytes(b"ok \xff\xfe end")
+    monkeypatch.setattr(server, "MAX_PAGE_BYTES", 8)
+    request = {"id": 1, "method": "wiki.read", "params": {"topic": "cli-topic", "side": "pro", "page": "bytes.md"}}
+    srv.handle_line(json.dumps(request).encode())
+    assert out.messages()[-1]["error"]["code"] == "io_error"
+    monkeypatch.setattr(server, "MAX_PAGE_BYTES", 4 * 1024 * 1024)
+    srv.handle_line(json.dumps({**request, "id": 2}).encode())
+    assert out.messages()[-1]["result"]["content"] == "ok \ufffd\ufffd end"
 
 
 # ---------------------------------------------------------------------------
