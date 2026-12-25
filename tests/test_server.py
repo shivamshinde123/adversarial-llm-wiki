@@ -740,6 +740,22 @@ def test_wiki_read_refuses_paths_symlinks_and_missing_pages(spawn, topics_dir, t
     assert sc.error("wiki.read", {**base, "page": "folder.md"})["code"] == "page_not_found"
     if linked:
         assert sc.error("wiki.read", {**base, "page": "linked.md"})["code"] == "page_not_found"
+        # A wiki folder that is a link out of the topics folder is not followed either.
+        outside = tmp_path / "outside-wiki"
+        outside.mkdir()
+        (outside / "index.md").write_text("outside the topics folder", encoding="utf-8")
+        con_wiki = topic_dir / "wiki" / "con"
+        for page in con_wiki.iterdir():
+            page.unlink()
+        con_wiki.rmdir()
+        con_wiki.symlink_to(outside, target_is_directory=True)
+        assert sc.error("wiki.read", {**base, "side": "con", "page": "index.md"})["code"] == "page_not_found"
+        escape = tmp_path / "escape" / "pro"
+        escape.mkdir(parents=True)
+        (escape / "secret.md").write_text("outside the topics folder", encoding="utf-8")
+        (topic_dir / "wiki").rename(topic_dir / "wiki-real")
+        (topic_dir / "wiki").symlink_to(escape.parent, target_is_directory=True)
+        assert sc.error("wiki.read", {**base, "page": "secret.md"})["code"] == "page_not_found"
     assert sc.error("wiki.read", {"topic": "nope", "side": "pro", "page": "index.md"})["code"] == "topic_not_found"
     assert sc.error("wiki.read", {"topic": "CON", "side": "pro", "page": "index.md"})["code"] == \
         "invalid_topic_name"

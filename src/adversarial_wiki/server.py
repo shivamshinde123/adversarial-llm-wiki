@@ -927,6 +927,9 @@ class Server:
         # Only regular files directly in wiki/<side>/; a symlink could point anywhere.
         if target.is_symlink() or not target.is_file() or target.parent.is_symlink():
             raise missing
+        root = get_topics_dir(self._topics_dir).resolve()
+        if not target.resolve().is_relative_to(root):
+            raise missing
         stat = target.stat()
         if stat.st_size > MAX_PAGE_BYTES:
             raise ProtocolError(
