@@ -74,7 +74,8 @@ function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) 
       case IPC_CHANNELS.topicsLint: {
         const name = String(args[0]);
         const failing = name === 'remote-work';
-        return { found: true, passed: !failing, pro: { passed: !failing, issues: failing ? 1 : 0 }, con: { passed: true, issues: 0 } };
+        const details = failing ? [{ message: 'Broken link in talent-pool.md: [[Missing Concept]]', page: 'talent-pool.md' }] : [];
+        return { found: true, passed: !failing, pro: { passed: !failing, issues: details.length, details }, con: { passed: true, issues: 0, details: [] } };
       }
       case IPC_CHANNELS.topicsCreate: {
         // The main process answers rule-breaking names with the core's message.

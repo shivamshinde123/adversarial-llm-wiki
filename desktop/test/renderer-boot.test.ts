@@ -77,7 +77,7 @@ function fakeInvoke(external: string[]) {
         return { found: true, page: { side, name: page, content: content + hostile, modified: '2026-04-08T12:00:00Z' } };
       }
       case IPC_CHANNELS.topicsLint:
-        return { found: true, passed: true, pro: { passed: true, issues: 0 }, con: { passed: true, issues: 0 } };
+        return { found: true, passed: true, pro: { passed: true, issues: 0, details: [] }, con: { passed: true, issues: 0, details: [] } };
       case IPC_CHANNELS.debatesList:
         return {
           found: true,

@@ -31,6 +31,10 @@ const MAX_ITEMS = 10_000;
 const MAX_RAW_NAME_LENGTH = 4096;
 /** Longest helper message passed to the renderer for an expected error. */
 const MAX_MESSAGE_LENGTH = 500;
+/** Most lint issues one side may report before the reply is treated as malformed. */
+export const MAX_LINT_ISSUES = 10_000;
+/** Longest lint issue text passed on; a longer one (a huge broken link) is cut with an ellipsis. */
+export const MAX_LINT_MESSAGE_LENGTH = 2000;
 
 /** Characters Windows forbids in file names (separators are checked separately). */
 const WINDOWS_FORBIDDEN_CHARS = ':*?"<>|';
@@ -221,9 +225,24 @@ export interface WikiPage {
 
 export type PageResult = { readonly found: true; readonly page: WikiPage } | { readonly found: false };
 
+/** One lint finding, as `adversarial-wiki lint` prints it. */
+export interface LintIssue {
+  /** The CLI's text for the issue. Untrusted: it quotes wiki content, so show it only as text. */
+  readonly message: string;
+  /**
+   * The wiki page (in this side's folder) the issue was found in or is
+   * about, already checked as a page name `wiki.read` accepts; null when the
+   * issue is about the folder, a missing `index.md` or `sources.json`.
+   */
+  readonly page: string | null;
+}
+
 export interface LintSideStatus {
   readonly passed: boolean;
+  /** How many issues this side has; always `details.length`. */
   readonly issues: number;
+  /** The issues in the CLI's order. */
+  readonly details: readonly LintIssue[];
 }
 
 export type LintStatus =
@@ -416,26 +435,60 @@ export function parsePageResult(value: unknown): PageResult {
   return Object.freeze({ found: true, page: parseWikiPage(value['page']) });
 }
 
+/** An issue's text on the renderer side: unchanged unless it is too long. */
+function lintMessage(value: unknown): string {
+  if (typeof value !== 'string') malformed('lint issue');
+  return value.length > MAX_LINT_MESSAGE_LENGTH ? `${value.slice(0, MAX_LINT_MESSAGE_LENGTH - 1)}…` : value;
+}
+
+function parseLintIssue(value: unknown): LintIssue {
+  if (!isRecord(value)) malformed('lint issue');
+  const page = value['page'];
+  if (page !== null && page !== undefined && typeof page !== 'string') malformed('lint issue');
+  // A page name `wiki.read` would refuse cannot be opened, so the issue is kept without a link.
+  return Object.freeze({ message: lintMessage(value['message']), page: parsePageName(page) });
+}
+
 function parseLintSide(value: unknown): LintSideStatus {
   if (!isRecord(value) || typeof value['passed'] !== 'boolean') malformed('lint side');
   const issues = value['issues'];
-  const count = Array.isArray(issues) ? issues.length : parseCount(issues, 'lint side');
-  return Object.freeze({ passed: value['passed'], issues: count });
+  const rawDetails = value['details'];
+  let details: LintIssue[];
+  if (Array.isArray(issues)) {
+    // The helper's shape: `issues` is the CLI's text; `details` adds the pages.
+    if (issues.length > MAX_LINT_ISSUES) malformed('lint side');
+    if (rawDetails === undefined) {
+      details = issues.map((message) => Object.freeze({ message: lintMessage(message), page: null }));
+    } else {
+      if (!Array.isArray(rawDetails) || rawDetails.length !== issues.length) malformed('lint side');
+      details = rawDetails.map(parseLintIssue);
+      issues.forEach((message, index) => {
+        if (lintMessage(message) !== details[index]!.message) malformed('lint side');
+      });
+    }
+  } else {
+    // The renderer-facing shape: a count and the details.
+    const count = parseCount(issues, 'lint side');
+    if (!Array.isArray(rawDetails) || rawDetails.length !== count || count > MAX_LINT_ISSUES) malformed('lint side');
+    details = rawDetails.map(parseLintIssue);
+  }
+  if (value['passed'] !== (details.length === 0)) malformed('lint side');
+  return Object.freeze({ passed: value['passed'], issues: details.length, details: Object.freeze(details) });
 }
 
 /**
  * A lint status, from the renderer-facing shape or the helper's `lint.run`
- * result (whose per-side `issues` is a list; only its length is kept).
+ * result (whose per-side `issues` is the CLI's list of issue texts and
+ * `details` the same issues with their pages). A side passes exactly when it
+ * has no issues, and the topic passes exactly when both sides do.
  */
 export function parseLintStatus(value: unknown): LintStatus {
   if (!isRecord(value)) malformed('lint reply');
   if (value['found'] === false) return Object.freeze({ found: false });
   const sides = isRecord(value['sides']) ? value['sides'] : value;
   if (typeof value['passed'] !== 'boolean') malformed('lint reply');
-  return Object.freeze({
-    found: true,
-    passed: value['passed'],
-    pro: parseLintSide(sides['pro']),
-    con: parseLintSide(sides['con']),
-  });
+  const pro = parseLintSide(sides['pro']);
+  const con = parseLintSide(sides['con']);
+  if (value['passed'] !== (pro.passed && con.passed)) malformed('lint reply');
+  return Object.freeze({ found: true, passed: value['passed'], pro, con });
 }
