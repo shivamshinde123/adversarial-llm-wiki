@@ -222,8 +222,9 @@ It needs no network and no API key, and is answered inline.
     replaced with U+FFFD.
   - `modified` is the file's last write time as a UTC timestamp.
 - **Errors:**
-  - `page_not_found`: `wiki/<side>/<page>` does not exist, or is not a regular
-    file (a symlink is never followed). `data` has `page` and `side`.
+  - `page_not_found`: `wiki/<side>/<page>` does not exist, is not a regular
+    file, or resolves to a path outside the topics folder (a symlinked page or
+    side folder is never followed). `data` has `page` and `side`.
   - `io_error`: the page is larger than 4 MiB, or could not be read.
   - `invalid_params`, `invalid_topic_name`, `topic_not_found`.
 
