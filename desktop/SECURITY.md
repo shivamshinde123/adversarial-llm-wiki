@@ -124,6 +124,28 @@ panel, the rounds, the history and `output.md` all render inert), `test/renderer
 the real bundle, and a citation opening the Wiki tab), `test/wiki-markdown.test.ts` (`renderBody`),
 `test/debate-service.test.ts` and `test/debate-integration.test.ts` (no path or key in events or results).
 
+## Health
+
+The Health tab (`src/renderer/health-screen.ts`) shows the helper's `lint.run` result. An issue's text
+quotes wiki content (a broken link's text is whatever a model wrote), so:
+
+1. Issue texts are written with `textContent` only, never as HTML or markdown; nothing in the tab is a link
+   element. Each issue about a page has an **Open** button that calls the library's page opener, the same
+   path as a `[[wiki-link]]`.
+2. Both the main process and the preload parse the reply (`parseLintStatus`): at most 10,000 issues per
+   side, each text cut to 2,000 characters, a side passes exactly when it has no issues and the topic
+   exactly when both sides do. An issue's page must be a page name `wiki.read` accepts (one portable `.md`
+   file name), or the issue is kept without its page; the tab also offers **Open** only for a page the topic
+   lists for that side.
+3. Lint makes no model or network call. The tab never asks for the key or the network state, and the
+   helper's `lint.run` works with no key configured.
+
+Tests: `test/health-screen.test.ts` (markup in an issue stays text, every fixture topic's issues and
+pages, no other channel is used), `test/topics-contract.test.ts` (traversal, reserved and non-`.md` pages
+are dropped, oversized and inconsistent replies are refused), `test/renderer-boot.test.ts` (the real
+bundle with no key and hostile issue text), `test/health-integration.test.ts` (the real helper with no key
+matches the CLI).
+
 ## Bundled Python helper
 
 The main process runs the Python core as a child process (`src/main/helper-process.ts`) and is its only

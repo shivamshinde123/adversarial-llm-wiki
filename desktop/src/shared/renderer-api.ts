@@ -122,7 +122,7 @@ export interface WikiApi {
     readonly create: (name: string, mode: TopicMode) => Promise<CreateTopicResult>;
     /** The markdown of one wiki page. Untrusted: render it only through the sanitizer. */
     readonly readPage: (topic: string, side: WikiSide, page: string) => Promise<PageResult>;
-    /** Runs the offline wiki checks and says whether each side passed. */
+    /** Runs the offline wiki checks (no key or network needed): pass or fail per side, each issue and its page. */
     readonly lint: (topic: string) => Promise<LintStatus>;
   };
   readonly sources: {
