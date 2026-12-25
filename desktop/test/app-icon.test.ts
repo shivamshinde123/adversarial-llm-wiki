@@ -19,6 +19,8 @@ const REPO = path.resolve(DESKTOP, '..');
 const bytes = (file: string) => readFileSync(path.join(REPO, file));
 const text = (file: string) => bytes(file).toString('utf8').replace(/\r\n/g, '\n');
 const sha256 = (data: Buffer) => createHash('sha256').update(data).digest('hex');
+/** As the generator hashes: text files (the SVG) with LF line endings, since Git for Windows may check them out with CRLF. */
+const fileHash = (file: string) => sha256(file.endsWith('.svg') ? Buffer.from(text(file)) : bytes(file));
 
 interface Manifest {
   source: { file: string; sha256: string };
@@ -158,7 +160,7 @@ describe('app icon source', () => {
 
   it('is the source of every generated file: hashes match, and the site carries an identical copy', () => {
     assert.equal(manifest.source.file, 'desktop/assets/icon/icon.svg');
-    assert.equal(sha256(bytes(manifest.source.file)), manifest.source.sha256, 'icon.svg changed: run `npm run icons`');
+    assert.equal(fileHash(manifest.source.file), manifest.source.sha256, 'icon.svg changed: run `npm run icons`');
     assert.deepEqual(Object.keys(manifest.outputs).sort(), [
       'desktop/assets/icon/icon.ico',
       ...manifest.pngSizes.map((s) => `desktop/assets/icon/png/icon-${s}.png`).sort(),
@@ -166,7 +168,7 @@ describe('app icon source', () => {
       'site/favicon.ico',
       'site/favicon.svg',
     ].sort());
-    for (const [file, hash] of Object.entries(manifest.outputs)) assert.equal(sha256(bytes(file)), hash, `${file} was edited by hand or not regenerated`);
+    for (const [file, hash] of Object.entries(manifest.outputs)) assert.equal(fileHash(file), hash, `${file} was edited by hand or not regenerated`);
     assert.equal(text('site/favicon.svg'), svg);
   });
 });
