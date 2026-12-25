@@ -211,7 +211,7 @@ describe('debate screen against the real helper (fakes)', { skip: python === nul
       assert.match(debate.latestQuestions, /Deeper one\?/);
       assert.deepEqual(h.events.map((e) => e.name), ['followup']);
       const text = debateFiles(topicsDir, SLUG).output.toString('utf8');
-      assert.match(text, /## Round 2\n\n### Your Answers\n\nOur horizon is five years\./);
+      assert.match(text, /## Round 2\r?\n\r?\n### Your Answers\r?\n\r?\nOur horizon is five years\./);
     } finally {
       await h.stop();
     }
@@ -230,7 +230,7 @@ describe('debate screen against the real helper (fakes)', { skip: python === nul
       const saved = await h.api.debates.get(TOPIC, SLUG);
       assert.ok(saved.found && saved.debate !== null);
       assert.equal(saved.debate.nextRound, 3);
-      assert.match(saved.output, /^# Question\n\nShould our team go fully remote\?\n/);
+      assert.match(saved.output, /^# Question\r?\n\r?\nShould our team go fully remote\?\r?\n/);
       assertThreeParts(saved.debate);
 
       const resumed = ok(await h.api.debates.answer(TOPIC, SLUG, ANSWERS[1]!));
@@ -251,10 +251,11 @@ describe('debate screen against the real helper (fakes)', { skip: python === nul
     const cli = readFileSync(path.join(cliTopics, TOPIC, 'debates', SLUG, 'output.md'));
     const app = debateFiles(topicsDir, SLUG).output;
     // Only the "Generated" date may differ, if the runs straddle midnight.
-    const undated = (bytes: Buffer) => Buffer.from(bytes.toString('utf8').replace(/^\*Generated: \d{4}-\d{2}-\d{2}\*$/m, '*Generated: <date>*'), 'utf8');
+    // On Windows both sides write CRLF line endings, so allow a \r before the end of the line.
+    const undated = (bytes: Buffer) => Buffer.from(bytes.toString('utf8').replace(/^\*Generated: \d{4}-\d{2}-\d{2}\*(?=\r?$)/m, '*Generated: <date>*'), 'utf8');
     assert.equal(undated(app).toString('utf8'), undated(cli).toString('utf8'));
     assert.ok(undated(app).equals(undated(cli)), 'same bytes, line endings included');
-    assert.match(app.toString('utf8'), /^\*Generated: \d{4}-\d{2}-\d{2}\*$/m);
+    assert.match(app.toString('utf8'), /^\*Generated: \d{4}-\d{2}-\d{2}\*(?=\r?$)/m);
     // The CLI's state.json can be resumed by the app, and the other way round.
     const cliState = JSON.parse(readFileSync(path.join(cliTopics, TOPIC, 'debates', SLUG, 'state.json'), 'utf8')) as Record<string, unknown>;
     const appState = JSON.parse(debateFiles(topicsDir, SLUG).state.toString('utf8')) as Record<string, unknown>;

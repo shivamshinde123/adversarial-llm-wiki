@@ -38,7 +38,9 @@ CLI = (
     "cli(prog_name='adversarial-wiki')\n"
 )
 
-_DATE = re.compile(rb"^\*Generated: \d{4}-\d{2}-\d{2}\*$", re.MULTILINE)
+# On Windows both the app and the CLI write CRLF line endings, so allow a \r
+# before the end of the line.
+_DATE = re.compile(rb"^\*Generated: \d{4}-\d{2}-\d{2}\*(?=\r?$)", re.MULTILINE)
 
 
 def _undated(data: bytes) -> bytes:
