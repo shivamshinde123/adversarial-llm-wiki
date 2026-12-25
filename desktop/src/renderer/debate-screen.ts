@@ -1,16 +1,16 @@
 /**
- * The Debates tab: a question box with staged progress (retrieving, Pro,
- * Con, hidden assumptions), the result in three panels (Wiki A, Wiki B,
- * Hidden assumptions) plus the clarifying questions, an answer box that adds
- * rounds up to the CLI's limit, Stop, and the list of past debates, which
- * reopens a debate and carries it on, also after the app was restarted.
+ * The Past debates screen: the list of past debates, which reopens a debate
+ * and carries it on, also after the app was restarted; a question box with
+ * staged progress; the result as Side A and Side B in two tinted halves and
+ * what each side takes for granted below, plus the clarifying questions; an
+ * answer box that adds rounds up to the core's limit; and Stop.
  *
  * All debate text is model output grounded in fetched web pages, so it
  * reaches the page only as the sanitized fragment `WikiRenderer.renderBody`
  * returns (markdown-it with `html: false`, then DOMPurify). Everything else
  * (the question in the list, the owner's own answers, messages) is written
  * with `textContent`. `[[wiki-links]]` in an argument resolve against that
- * side's pages and open in the Wiki tab; every other link is inert or goes
+ * side's pages and open on the Both wikis screen; every other link is inert or goes
  * through the main process's confirmation.
  *
  * A debate step keeps running when another topic is opened: each topic's
@@ -37,15 +37,15 @@ import type { WikiRenderer } from './wiki-markdown.ts';
 export const DEBATE_SCREEN_MESSAGES = Object.freeze({
   offline: 'You are offline, so debating is off. You can still read past debates.',
   noKey: 'No API key is set, so debating is off. Add your OpenRouter API key in Settings. You can still read past debates.',
-  notCompiled: 'Both wikis must be compiled before they can debate. Compile them in the Sources and Compile tab.',
-  starting: 'Debating… This takes three model calls. You can open other topics meanwhile.',
-  answering: 'Generating follow-up questions…',
+  notCompiled: 'Both sides need a wiki before they can debate. Build them from Sources and building.',
+  starting: 'Debating… Each side makes its case, then the app looks for what both take for granted. You can open other topics meanwhile.',
+  answering: 'Both sides are preparing sharper questions…',
   stopping: 'Stopping at the next step…',
-  ended: 'Debate stopped. It is saved: reopen it from Past debates to carry on, also after restarting the app.',
+  ended: 'Debate stopped. It is saved: open it from Your debates to carry on, also after restarting the app.',
   complete: (max: number) =>
-    `This debate has reached the limit of ${max} clarifying rounds, as in the command line. Ask the question again to start a new debate.`,
+    `This debate has used all ${max} rounds of questions. Ask the question again to start a new debate.`,
   legacy:
-    'This debate was saved without its resume file (state.json), by an older version, so it cannot take more rounds. Ask the question again to start a new debate.',
+    'This debate was saved by an older version, so it can be read but cannot take more rounds. Ask the question again to start a new debate.',
   emptyQuestion: 'Type a question first.',
   questionTooLong: `A question is at most ${MAX_QUESTION_LENGTH.toLocaleString('en-US')} characters.`,
   emptyAnswer: 'Type your answers first, or press Stop to end the debate.',
@@ -57,9 +57,9 @@ export const DEBATE_SCREEN_MESSAGES = Object.freeze({
   requestFailed: 'The request could not be sent. Open the logs from Settings for details.',
   topicGone: 'This topic no longer exists.',
   emptyPart: 'This part of the debate is empty.',
-  missingPart: 'This part could not be found in output.md; open output.md below to read the whole file.',
+  missingPart: 'This part could not be found; open “The whole debate as text” below to read all of it.',
   questionsInPanel: 'The clarifying questions are at the end of the Hidden assumptions panel.',
-  outputFailed: 'output.md could not be loaded.',
+  outputFailed: 'The debate text could not be loaded.',
 });
 
 type Tone = 'info' | 'ok' | 'error';
@@ -113,14 +113,14 @@ function byId<T extends Element>(doc: Document, id: string): T {
 function startStages(): Stage[] {
   return [
     { key: 'retrieve', label: 'Retrieving the relevant articles from each wiki', status: 'pending', detail: '' },
-    { key: 'argue_pro', label: 'Wiki A (Pro) argues', status: 'pending', detail: '' },
-    { key: 'argue_con', label: 'Wiki B (Con) argues', status: 'pending', detail: '' },
-    { key: 'assumptions', label: 'Surfacing the hidden assumptions and questions', status: 'pending', detail: '' },
+    { key: 'argue_pro', label: 'Side A makes its case', status: 'pending', detail: '' },
+    { key: 'argue_con', label: 'Side B makes its case', status: 'pending', detail: '' },
+    { key: 'assumptions', label: 'Finding what each side takes for granted, and questions for you', status: 'pending', detail: '' },
   ];
 }
 
 function roundStages(round: number): Stage[] {
-  return [{ key: 'followup', label: `Round ${round}: generating follow-up questions`, status: 'pending', detail: '' }];
+  return [{ key: 'followup', label: `Round ${round}: preparing sharper questions`, status: 'pending', detail: '' }];
 }
 
 /** Which stage each helper stage event starts; `retrieved` finishes the first. */
@@ -276,14 +276,14 @@ export class DebateScreen {
     this.#renderActions();
   }
 
-  /** Whether a debate step of this topic is running in this tab. */
+  /** Whether a debate step of this topic is running on this screen. */
   isRunning(topic: string): boolean {
     return this.#states.get(topic.toLowerCase())?.running != null;
   }
 
   /**
    * A debate saved elsewhere in the app (the Both sides view): reloads the
-   * list, and shows the new state if this tab has that debate open and idle.
+   * list, and shows the new state if this screen has that debate open and idle.
    */
   debateSaved(topic: string, debate: DebateView): void {
     const state = this.#states.get(topic.toLowerCase());
@@ -640,7 +640,7 @@ export class DebateScreen {
     if (current.kind === 'legacy') {
       const parts = parseDebateOutput(current.output);
       ui.title.textContent = current.question ?? parts.question ?? current.debateId;
-      ui.meta.textContent = 'Saved by an older version: read only.';
+      ui.meta.textContent = 'Saved by an older version: it can be read, not continued.';
       this.#markdown(ui.pro, parts.pro, pages('pro'));
       this.#markdown(ui.con, parts.con, pages('con'));
       this.#markdown(ui.assumptions, parts.assumptions, []);
@@ -658,7 +658,7 @@ export class DebateScreen {
     const answered = debate.rounds.length;
     ui.meta.textContent = [
       `Started ${debate.created.slice(0, 10)}`,
-      answered === 0 ? 'no answers yet' : `${answered} of ${debate.maxRounds} clarifying rounds answered`,
+      answered === 0 ? 'no answers yet' : `${answered} of ${debate.maxRounds} rounds answered`,
       debate.status === 'complete' ? 'complete' : `${debate.roundsRemaining} left`,
     ].join(' · ');
     const split = splitAssumptions(debate.assumptions);
@@ -830,7 +830,7 @@ export class DebateScreen {
 
 function entryMeta(entry: DebateEntry): string {
   const parts: string[] = [];
-  if (!entry.resumable) parts.push('older format, read only');
+  if (!entry.resumable) parts.push('older version, read only');
   else if (entry.status === 'complete') parts.push(`complete, ${entry.rounds ?? 0} rounds`);
   else parts.push(entry.rounds === 0 ? 'no answers yet' : `${entry.rounds ?? 0} round${entry.rounds === 1 ? '' : 's'} answered`);
   if (entry.updated !== null) parts.push(entry.updated.slice(0, 10));

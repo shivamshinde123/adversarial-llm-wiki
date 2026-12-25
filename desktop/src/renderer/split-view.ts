@@ -68,7 +68,7 @@ export const SPLIT_MESSAGES = Object.freeze({
   stanceMissing: 'Nothing here yet.',
   notBuilt: (side: WikiSide) =>
     `Side ${LETTER[side]} has no wiki yet. Add sources for it, or let the app search the web, then build it.`,
-  sideFailed: 'This side could not be loaded. Open the topic again, or check it in the Health tab.',
+  sideFailed: 'This side could not be loaded. Open the topic again, or use Check for issues.',
   noClaims: 'This side’s index lists no claims yet. Rebuild the topic to fill it.',
   build: 'Add sources and build',
   cardEyebrow: 'Hidden assumption',
@@ -77,7 +77,7 @@ export const SPLIT_MESSAGES = Object.freeze({
   debatingTitle: 'Debating…',
   assumptionMissing: 'The debate did not name an assumption for this side.',
   groundedIn: 'Grounded in',
-  debateFailed: 'The latest debate could not be loaded. Past debates are in the Debates tab.',
+  debateFailed: 'The latest debate could not be loaded. Open Past debates to see the others.',
   questionsTitle: (count: number) => `${count} question${count === 1 ? '' : 's'} for you`,
   questionsUnnumbered: 'Questions for you',
   startTitle: 'Start a debate',
@@ -98,14 +98,14 @@ export const SPLIT_MESSAGES = Object.freeze({
   starting: 'Starting the debate…',
   answering: 'Sending your answer…',
   stopping: 'Stopping at the next step…',
-  elsewhere: 'A debate step for this topic is running in the Debates tab. Wait for it to finish.',
+  elsewhere: 'A debate step for this topic is running in Past debates. Wait for it to finish.',
   stopWord: 'Nothing was sent. The debate stays saved; answer whenever you are ready.',
   emptyAnswer: 'Type an answer or a question first.',
   answerTooLong: `An answer is at most ${MAX_ANSWER_LENGTH.toLocaleString('en-US')} characters.`,
   questionTooLong: `A question is at most ${MAX_QUESTION_LENGTH.toLocaleString('en-US')} characters.`,
   requestFailed: DEBATE_SCREEN_MESSAGES.requestFailed,
   pageFailed: 'This claim could not be loaded.',
-  pageGone: 'This claim is not in this wiki any more. Rebuild the topic, or check it in the Health tab.',
+  pageGone: 'This claim is not in this wiki any more. Rebuild the topic, or use Check for issues.',
   readerSide: (side: WikiSide) => `Side ${LETTER[side]} · full claim`,
   sourcesMeta: (count: number | null, date: string | null) =>
     [count === null ? null : sourcesLabel(count), date === null ? null : `updated ${formatDate(date)}`]
@@ -172,11 +172,11 @@ export interface SplitViewOptions {
   readonly renderer: WikiRenderer;
   /** `navigator.onLine`; defaults to online. */
   readonly online?: () => boolean;
-  /** Opens the existing Sources and Compile flow (Rebuild, and the build actions of the empty states). */
+  /** Opens Sources and building (Rebuild, and the build actions of the empty states). */
   readonly openCompile: () => void;
-  /** Called after this view saved a debate or a round, so the Debates tab can refresh its list. */
+  /** Called after this view saved a debate or a round, so Past debates can refresh its list. */
   readonly onDebateSaved?: (topic: string, debate: DebateView) => void;
-  /** Whether the Debates tab is running a debate step of this topic. */
+  /** Whether Past debates is running a debate step of this topic. */
   readonly runningElsewhere?: (topic: string) => boolean;
 }
 
