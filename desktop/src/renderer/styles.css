@@ -1534,6 +1534,18 @@ label.choice input:disabled + span {
 
 /* -- narrow windows --------------------------------------------------------------------- */
 
+/*
+ * The halves stack below 860px. Side by side they need about 800px (320px of text plus
+ * padding each), so without this rule an 800px window (the app's minimum) stacked or not
+ * depending on whether a scrollbar showed, and side by side each half was too narrow for
+ * its pinned label row to fit on one line.
+ */
+@media (max-width: 860px) {
+  .half {
+    flex-basis: 100%;
+  }
+}
+
 @media (max-width: 760px) {
   .topbar,
   .split-question,

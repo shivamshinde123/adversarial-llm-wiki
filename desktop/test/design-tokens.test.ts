@@ -149,7 +149,8 @@ describe('styles.css', () => {
     // A collapsed half is compact; the empty settings shell no longer pads the bottom of the window.
     assert.match(body('.half[data-collapsed="true"]'), /gap: 16px; padding-bottom: 24px;/);
     assert.match(body('.shell:not(:has(> :not([hidden])))'), /display: none;/);
-    // The narrow padding applies to the pinned form.
+    // The halves stack below 860px whether or not a scrollbar shows, and the narrow padding applies to the pinned form.
+    assert.match(CSS.replace(/\s+/g, ' '), /@media \(max-width: 860px\) \{ \.half \{ flex-basis: 100%; \} \}/);
     const narrow = /@media \(max-width: 760px\) \{([\s\S]*)\}\s*$/.exec(CSS);
     assert.ok(narrow, 'narrow-window rules are last');
     assert.match(narrow[1]!, /\.answer-form,[\s\S]*padding-inline: 20px;/);
