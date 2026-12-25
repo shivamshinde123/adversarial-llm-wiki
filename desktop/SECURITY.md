@@ -69,7 +69,10 @@ slugifies to one); a broken link is shown as text. Tests: `test/wiki-markdown.te
 with `<script>`, event handlers, `javascript:`, `file:`, `data:`, UNC and custom-scheme links, images,
 forms, SVG and styles renders inert), `test/library.test.ts`, `test/renderer-boot.test.ts`.
 - No signing configuration and no certificates. Builds are unsigned, per-user and need no admin rights.
-- No auto-update and no publishing (`publish: null`).
+- No auto-update, and electron-builder never publishes (`publish: null`, `--publish never`). The only release is the
+  rolling `latest-build` GitHub Release: the `Latest build` workflow republishes the installer CI built and
+  smoke-tested for a green `master` commit, under a stable name and unchanged. Only that workflow's publish job
+  has a write token (`contents: write`); the build workflows are read-only.
 - The OpenRouter API key is handled only by the main process; see [API key storage](#api-key-storage).
 
 ## Manual sources and compile
