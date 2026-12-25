@@ -237,6 +237,146 @@ describe('Both sides split view', () => {
     assert.equal(m.view.expanded, null);
   });
 
+  it('hides and shows each side’s sources on its own, keeping the header and the answer box', async () => {
+    const m = setup();
+    m.view.show(topic('remote-work'));
+    await settle();
+    const state = (side: WikiSide) => [
+      m.$(`half-${side}`).dataset['collapsed'],
+      m.$(`sources-${side}`).getAttribute('aria-expanded'),
+      m.text(`sources-${side}`),
+      m.$(`claims-${side}`).hidden,
+      m.$(`card-${side}`).hidden,
+    ];
+    // Opening a topic shows both sides' sources, as before.
+    assert.deepEqual(state('pro'), ['false', 'true', 'Hide sources', false, false]);
+    assert.deepEqual(state('con'), ['false', 'true', 'Hide sources', false, false]);
+    for (const side of ['pro', 'con'] as const) {
+      const toggle = m.$<HTMLButtonElement>(`sources-${side}`);
+      assert.equal(toggle.tagName, 'BUTTON');
+      assert.equal(toggle.type, 'button');
+      assert.equal(toggle.className, 'pill-toggle');
+      assert.deepEqual(toggle.getAttribute('aria-controls')!.split(' '), [`claims-${side}`, `card-${side}`]);
+      for (const id of toggle.getAttribute('aria-controls')!.split(' ')) assert.ok(m.$(id), `${id} exists`);
+      // The toggle sits in the sticky header with the side's label, stance and room toggle.
+      const top = m.$(`half-top-${side}`);
+      for (const id of [`half-title-${side}`, `sources-${side}`, `expand-${side}`, `stance-${side}`]) assert.ok(top.contains(m.$(id)), id);
+    }
+
+    // Side A only: its rows and card go, its header, stance and source count stay; Side B is untouched.
+    m.click(m.$('sources-pro'));
+    assert.deepEqual(state('pro'), ['true', 'false', 'Show sources', true, true]);
+    assert.deepEqual(state('con'), ['false', 'true', 'Hide sources', false, false]);
+    assert.equal(m.view.collapsed('pro'), true);
+    assert.equal(m.view.collapsed('con'), false);
+    assert.equal(m.text('stance-pro'), 'Remote work raises output.');
+    assert.equal(m.text('half-title-pro'), 'Side A, for remote-work');
+    assert.equal(m.$('meta-pro').hidden, false);
+    assert.equal(m.text('meta-pro'), '1 source, updated Apr 8, 2026');
+    assert.equal(m.$$('#claims-pro .claim').length, 3, 'the rows are kept, only hidden');
+
+    // Both: the question, both headers and the answer box remain, and the box still sends.
+    m.click(m.$('sources-con'));
+    assert.deepEqual(state('con'), ['true', 'false', 'Show sources', true, true]);
+    assert.equal(m.text('split-question'), 'Should we go remote?');
+    assert.equal(m.$('split-footer').hidden, false);
+    assert.equal(m.$('answer-form').hidden, false);
+    assert.equal(m.$<HTMLInputElement>('answer-input').disabled, false);
+    assert.equal(m.$<HTMLButtonElement>('answer-send').disabled, false);
+    assert.equal(m.text('questions-title'), '3 questions for you');
+
+    // Give more room still works while collapsed.
+    m.click(m.$('expand-pro'));
+    assert.equal(m.view.expanded, 'pro');
+    assert.equal(m.$('half-pro').dataset['expanded'], 'true');
+    m.click(m.$('expand-pro'));
+    assert.equal(m.view.expanded, null);
+
+    m.type('Most of it.');
+    m.submit();
+    await settle();
+    assert.deepEqual(m.called(IPC_CHANNELS.debatesAnswer), [['remote-work', 'should-we-go-remote', 'Most of it.']]);
+    // A stage event redraws the cards; they stay hidden while collapsed.
+    m.emit({ topic: 'remote-work', kind: 'stage', name: 'followup', message: '...' });
+    assert.equal(m.$('card-pro').hidden, true);
+    m.finish({ ok: true, debate: debate({ rounds: [{ round: 2, answer: 'Most of it.', questions: '1. Next?' }], latest_questions: '1. Next?', next_round: 3, rounds_remaining: 9 }) });
+    await settle();
+    assert.deepEqual(state('pro'), ['true', 'false', 'Show sources', true, true], 'a saved round keeps the choice');
+
+    // Showing them again brings back the same rows and the card.
+    m.click(m.$('sources-pro'));
+    m.click(m.$('sources-con'));
+    assert.deepEqual(state('pro'), ['false', 'true', 'Hide sources', false, false]);
+    assert.deepEqual(state('con'), ['false', 'true', 'Hide sources', false, false]);
+    assert.deepEqual(claimNames(m, 'pro'), ['Productivity Gains', 'Commute Savings', 'Talent Pool']);
+    assert.equal(m.text('card-title-pro'), 'That most work is individual.');
+  });
+
+  it('keeps a side collapsed while it loads, and shows sources again when another topic opens', async () => {
+    const m = setup();
+    m.view.show(topic('remote-work'));
+    m.view.toggleSources('con');
+    await settle();
+    // The claims arrived while collapsed: rendered, but still hidden.
+    assert.deepEqual(claimNames(m, 'con'), ['Collaboration Loss', 'Mentoring Gaps']);
+    assert.equal(m.$('claims-con').hidden, true);
+    assert.equal(m.$('card-con').hidden, true);
+    // The same topic again (a rebuild): the choice stays.
+    m.view.show({ ...topic('remote-work'), lastCompiled: '2026-04-10T12:00:00Z' });
+    await settle();
+    assert.equal(m.view.collapsed('con'), true);
+    assert.equal(m.$('claims-con').hidden, true);
+    // Another topic opens with every source showing.
+    m.view.show(topic('ai-regulation'));
+    await settle();
+    assert.equal(m.view.collapsed('con'), false);
+    assert.equal(m.$('claims-con').hidden, false);
+    assert.equal(m.$('sources-con').getAttribute('aria-expanded'), 'true');
+    assert.equal(m.text('sources-con'), 'Hide sources');
+  });
+
+  it('has no sources toggle on a side with no wiki yet', async () => {
+    const m = setup({ debates: [] });
+    m.view.show(topic('remote-work', { pro: true, con: false }));
+    await settle();
+    assert.equal(m.$('sources-pro').hidden, false);
+    assert.equal(m.$('sources-con').hidden, true);
+    assert.equal(m.$('half-empty-con').hidden, false);
+  });
+
+  it('scrolls a focused claim out from under the sticky header and answer bar', async () => {
+    const m = setup();
+    m.view.show(topic('remote-work'));
+    await settle();
+    // jsdom has no layout: give the scroll container, the sticky parts and a claim their boxes.
+    const scroller = m.$('home-view');
+    scroller.style.overflowY = 'auto';
+    let scrollTop = 0;
+    Object.defineProperty(scroller, 'scrollTop', { get: () => scrollTop, set: (v: number) => (scrollTop = v), configurable: true });
+    const box = (element: Element, top: number, bottom: number) =>
+      Object.defineProperty(element, 'getBoundingClientRect', { value: () => ({ top, bottom, height: bottom - top }), configurable: true });
+    box(m.$('half-top-pro'), 72, 290);
+    box(m.$('split-footer'), 560, 800);
+    const name = m.$$('#claims-pro .claim-name')[2]!;
+    // Under the answer bar: scrolled down just past it.
+    box(name, 600, 630);
+    name.focus();
+    assert.equal(scrollTop, 630 - 560 + 8);
+    name.blur();
+    // Under the header: scrolled up just past it.
+    scrollTop = 500;
+    box(name, 200, 230);
+    name.focus();
+    assert.equal(scrollTop, 500 - (290 - 200 + 8));
+    name.blur();
+    // Already clear, or the header's own controls: nothing moves.
+    box(name, 300, 330);
+    name.focus();
+    assert.equal(scrollTop, 402);
+    m.$('sources-pro').focus();
+    assert.equal(scrollTop, 402);
+  });
+
   it('opens a claim in the reader, follows [[wiki-links]] and goes back', async () => {
     const m = setup();
     m.view.show(topic('remote-work'));

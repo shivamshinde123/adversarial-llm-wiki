@@ -117,6 +117,37 @@ describe('styles.css', () => {
     assert.match(rule('.half[data-side="con"]'), /--rule:\s*var\(--rule-b\);[\s\S]*--muted-side:\s*var\(--muted-b\);/);
   });
 
+  it('keeps the side headers and the answer bar on screen while the topic scrolls (issue #61)', () => {
+    const body = (selector: string) => rule(selector).replace(/\s+/g, ' ');
+    // The topic scrolls inside #home-view; the page itself does not scroll.
+    assert.match(body('body'), /overflow: hidden;/);
+    assert.match(body('.library'), /overflow-y: auto;/);
+    // Sticky only works if nothing between the sticky parts and #home-view clips or scrolls.
+    for (const between of ['.topic-view', '.split', '.halves', '.half', '#topic-detail', '#overview-tab-panel']) {
+      const found = [...CSS.matchAll(new RegExp(`(?:^|\\})\\s*${between.replace(/[.#]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'gm'))];
+      for (const m of found) assert.doesNotMatch(m[1]!, /overflow|contain:/, `${between} must not clip or scroll`);
+    }
+    const head = body('.half-top');
+    for (const declaration of ['position: sticky;', 'top: 0;', 'z-index: 1;', 'background: inherit;', 'gap: 32px;']) {
+      assert.ok(head.includes(declaration), `.half-top { ${declaration} }`);
+    }
+    // The stuck header gets room above and below without moving the unscrolled layout.
+    assert.ok(head.includes('margin: -16px 0 -12px;') && head.includes('padding: 16px 0 12px;'), '.half-top margins cancel its padding');
+    const footer = body('.split-footer');
+    for (const declaration of ['position: sticky;', 'bottom: 0;', 'z-index: 2;', 'background: var(--page);']) {
+      assert.ok(footer.includes(declaration), `.split-footer { ${declaration} }`);
+    }
+    // Long questions scroll inside the footer instead of growing it over the halves.
+    assert.match(body('.footer-questions ol,\n.footer-questions .markdown'), /max-height: 30vh; overflow-y: auto;/);
+    // A collapsed half is compact; the empty settings shell no longer pads the bottom of the window.
+    assert.match(body('.half[data-collapsed="true"]'), /gap: 16px; padding-bottom: 24px;/);
+    assert.match(body('.shell:not(:has(> :not([hidden])))'), /display: none;/);
+    // Narrow windows: the halves still stack and the sticky footer is shorter.
+    const narrow = /@media \(max-width: 760px\) \{([\s\S]*)\}\s*$/.exec(CSS);
+    assert.ok(narrow, 'narrow-window rules are last');
+    assert.match(narrow[1]!.replace(/\s+/g, ' '), /\.split-footer \{ gap: 16px; padding-block: 20px 24px; \}/);
+  });
+
   it('animates the expand only when reduced motion is not asked for', () => {
     const motion = /@media \(prefers-reduced-motion: no-preference\)\s*\{\s*\.half\s*\{\s*transition:[^}]*\}\s*\}/.exec(CSS);
     assert.ok(motion, 'the transition sits inside prefers-reduced-motion: no-preference');
