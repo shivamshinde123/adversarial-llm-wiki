@@ -1,0 +1,72 @@
+{
+  "lint-auto": {
+    "pro": [
+      {
+        "message": "sources.json: used_in 'ghost-article.md' does not exist",
+        "page": null
+      },
+      {
+        "message": "audit-trails.md: missing frontmatter",
+        "page": "audit-trails.md"
+      },
+      {
+        "message": "cited-claims.md: frontmatter missing 'compiled'",
+        "page": "cited-claims.md"
+      }
+    ],
+    "con": [
+      {
+        "message": "sources.json is malformed or unreadable",
+        "page": null
+      }
+    ]
+  },
+  "lint-clean": {
+    "pro": [],
+    "con": []
+  },
+  "lint-empty": {
+    "pro": [
+      {
+        "message": "wiki/pro/ has no concept pages",
+        "page": null
+      }
+    ],
+    "con": [
+      {
+        "message": "wiki/con/ does not exist",
+        "page": null
+      }
+    ]
+  },
+  "lint-manual": {
+    "pro": [
+      {
+        "message": "Orphaned page: orphan-notes.md (not referenced in index.md)",
+        "page": "orphan-notes.md"
+      },
+      {
+        "message": "Broken link in index.md: [[Missing Concept]]",
+        "page": "index.md"
+      },
+      {
+        "message": "Broken link in four-day-week.md: [[nowhere-page]]",
+        "page": "four-day-week.md"
+      },
+      {
+        "message": "Broken link in retention-gains.md: [[<img src=x onerror=alert(1)>]]",
+        "page": "retention-gains.md"
+      }
+    ],
+    "con": [
+      {
+        "message": "index.md is missing",
+        "page": null
+      },
+      {
+        "message": "Broken link in hidden-costs.md: [[coverage-gaps]]",
+        "page": "hidden-costs.md"
+      }
+    ]
+  }
+}

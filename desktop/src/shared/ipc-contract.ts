@@ -6,7 +6,7 @@
  */
 
 /** Bumped whenever a channel, argument or result shape changes. */
-export const IPC_CONTRACT_VERSION = 5;
+export const IPC_CONTRACT_VERSION = 6;
 
 export const IPC_CHANNELS = Object.freeze({
   appGetInfo: 'app:get-info',

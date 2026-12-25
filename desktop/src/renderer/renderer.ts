@@ -5,7 +5,7 @@
  * Screens: the first-run flow (workspace, then an optional key), the topic
  * library (`library.ts`: sidebar, New topic dialog, Wiki tab), the Sources
  * and Compile tab (`compile-screen.ts`), the Debates tab
- * (`debate-screen.ts`) and Settings.
+ * (`debate-screen.ts`), the Health tab (`health-screen.ts`) and Settings.
  * Every dynamic value is written with `textContent`, never as HTML; wiki
  * and debate markdown reach the page only as the sanitized fragment from
  * `wiki-markdown.ts`.
@@ -18,6 +18,7 @@ import { normalizeApiKey, normalizeModel, type KeyTestResult, type SettingsView 
 import type { WikiApi } from '../shared/renderer-api.ts';
 import { CompileScreen } from './compile-screen.ts';
 import { DebateScreen } from './debate-screen.ts';
+import { HealthScreen } from './health-screen.ts';
 import { Library, type LayoutStore } from './library.ts';
 import { createWikiRenderer, routeLinkClick } from './wiki-markdown.ts';
 
@@ -91,9 +92,10 @@ function layoutStore(): LayoutStore | null {
   }
 }
 
-// The Sources and Compile tab and the Debates tab follow whichever topic the library shows.
+// The Sources and Compile, Debates and Health tabs follow whichever topic the library shows.
 let compileScreen: CompileScreen | null = null;
 let debateScreen: DebateScreen | null = null;
+let healthScreen: HealthScreen | null = null;
 const wikiRenderer = createWikiRenderer(window);
 
 const library = new Library({
@@ -104,7 +106,9 @@ const library = new Library({
   onTopicShown: (topic) => {
     compileScreen?.show(topic);
     debateScreen?.show(topic);
+    healthScreen?.show(topic);
   },
+  onSectionShown: (section) => healthScreen?.setVisible(section === 'health'),
 });
 
 compileScreen = new CompileScreen({
@@ -116,6 +120,18 @@ compileScreen = new CompileScreen({
   onSourcesChanged: (topic) => library.refreshTopic(topic),
 });
 debateScreen = new DebateScreen({ document, api: window.wiki, renderer: wikiRenderer, online: () => navigator.onLine });
+// Lint is offline and needs no key, so the Health tab takes neither the online state nor the key.
+healthScreen = new HealthScreen({
+  document,
+  api: window.wiki,
+  // An issue's Open button shows its page in the Wiki tab, on that side.
+  openPage: (side, page) => {
+    library.selectSection('wiki');
+    library.selectTab(side);
+    void library.openPage(side, page);
+  },
+  onChecked: (topic, status) => library.setLintStatus(topic, status),
+});
 window.addEventListener('online', () => {
   compileScreen?.setOnline(true);
   debateScreen?.setOnline(true);

@@ -53,6 +53,9 @@
             <button type="button" role="tab" id="tab-debates" aria-selected="false" aria-controls="debates-tab-panel" tabindex="-1">
               Debates
             </button>
+            <button type="button" role="tab" id="tab-health" aria-selected="false" aria-controls="health-tab-panel" tabindex="-1">
+              Health
+            </button>
           </div>
           <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki">
             <div class="wiki-toolbar">
@@ -241,6 +244,29 @@
                   </details>
                 </div>
                 <p class="message" id="debate-result" role="alert"></p>
+              </section>
+            </div>
+          </div>
+          <div id="health-tab-panel" role="tabpanel" aria-labelledby="tab-health" hidden>
+            <div class="health-toolbar">
+              <p class="hint">
+                The same offline checks as <code>adversarial-wiki lint</code>: missing or empty wikis, a missing index,
+                pages the index does not mention, broken <code>[[wiki-links]]</code>, and in auto topics
+                <code>sources.json</code> and article frontmatter. No API key or network is needed.
+              </p>
+              <button type="button" id="health-run">Check again</button>
+            </div>
+            <p class="message" id="health-status" role="status" aria-live="polite"></p>
+            <div class="health-sides" id="health-sides" hidden>
+              <section class="health-side" id="health-side-pro" data-side="pro" aria-labelledby="health-heading-pro">
+                <h3 class="pane-heading" id="health-heading-pro">Pro</h3>
+                <p class="health-verdict" id="health-verdict-pro"></p>
+                <ul class="health-issues" id="health-issues-pro" aria-labelledby="health-heading-pro"></ul>
+              </section>
+              <section class="health-side" id="health-side-con" data-side="con" aria-labelledby="health-heading-con">
+                <h3 class="pane-heading" id="health-heading-con">Con</h3>
+                <p class="health-verdict" id="health-verdict-con"></p>
+                <ul class="health-issues" id="health-issues-con" aria-labelledby="health-heading-con"></ul>
               </section>
             </div>
           </div>

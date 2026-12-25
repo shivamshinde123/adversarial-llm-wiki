@@ -74,7 +74,8 @@ function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) 
       case IPC_CHANNELS.topicsLint: {
         const name = String(args[0]);
         const failing = name === 'remote-work';
-        return { found: true, passed: !failing, pro: { passed: !failing, issues: failing ? 1 : 0 }, con: { passed: true, issues: 0 } };
+        const details = failing ? [{ message: 'Broken link in talent-pool.md: [[Missing Concept]]', page: 'talent-pool.md' }] : [];
+        return { found: true, passed: !failing, pro: { passed: !failing, issues: details.length, details }, con: { passed: true, issues: 0, details: [] } };
       }
       case IPC_CHANNELS.topicsCreate: {
         // The main process answers rule-breaking names with the core's message.
@@ -314,11 +315,15 @@ describe('topic library (renderer, jsdom)', () => {
     assert.equal(library.section, 'debates');
     assert.equal($('#debates-tab-panel')!.hidden, false);
     assert.equal($('#compile-tab-panel')!.hidden, true);
-    // Arrow keys move through the three tabs and wrap around.
+    // Arrow keys move through the four tabs and wrap around.
     const key = (target: Element, k: string) => target.dispatchEvent(new (target.ownerDocument.defaultView!.KeyboardEvent)('keydown', { key: k, bubbles: true }));
     key($('#tab-debates')!, 'ArrowRight');
+    assert.equal(library.section, 'health');
+    key($('#tab-health')!, 'ArrowRight');
     assert.equal(library.section, 'wiki');
     key($('#tab-wiki')!, 'ArrowLeft');
+    assert.equal(library.section, 'health');
+    key($('#tab-health')!, 'ArrowLeft');
     assert.equal(library.section, 'debates');
     key($('#tab-debates')!, 'ArrowLeft');
     assert.equal(library.section, 'compile');

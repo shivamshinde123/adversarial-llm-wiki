@@ -196,7 +196,12 @@ describe('topic library against the real helper (fake mode)', { skip: python ===
   it('lint reports each side, offline', async () => {
     const lint = await api.topics.lint('remote-work');
     // talent-pool.md links to [[Missing Concept]], which has no page.
-    assert.deepEqual(lint, { found: true, passed: false, pro: { passed: false, issues: 1 }, con: { passed: true, issues: 0 } });
+    assert.deepEqual(lint, {
+      found: true,
+      passed: false,
+      pro: { passed: false, issues: 1, details: [{ message: 'Broken link in talent-pool.md: [[Missing Concept]]', page: 'talent-pool.md' }] },
+      con: { passed: true, issues: 0, details: [] },
+    });
     assert.deepEqual(await api.topics.lint('no-such-topic'), { found: false });
   });
 

@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "url": "https://example.org/open-data",
+      "title": "open-data",
+      "used_in": [
+        "open-data.md",
+        "ghost-article.md"
+      ]
+    }
+  ]
+}

@@ -11,6 +11,7 @@ import json
 import logging
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 from adversarial_wiki.reporting import Reporter, resolve_reporter
 from adversarial_wiki.utils import slugify
@@ -19,6 +20,22 @@ logger = logging.getLogger(__name__)
 
 # Fields required in every auto-mode article's frontmatter
 _AUTO_REQUIRED_FIELDS = ("mode:", "compiled:")
+
+
+class LintIssue(NamedTuple):
+    """One lint finding: the text the CLI prints, and the page it is about.
+
+    Attributes:
+        message: The issue description, exactly as ``adversarial-wiki lint``
+            prints it after ``  - ``.
+        page: File name of the existing wiki page (in the side's wiki folder)
+            the issue was found in or is about, such as ``index.md`` or
+            ``remote-tools.md``; ``None`` when the issue is about the folder,
+            a missing file or ``sources.json``.
+    """
+
+    message: str
+    page: str | None = None
 
 
 def run_lint(topic: str, topic_dir, *, reporter: Reporter | None = None) -> bool:
@@ -63,10 +80,26 @@ def lint_topic(topic_dir) -> dict[str, list[str]]:
         side, in the order ``run_lint`` reports them. An empty list means
         that side passed.
     """
+    return {
+        side: [issue.message for issue in issues]
+        for side, issues in lint_topic_details(topic_dir).items()
+    }
+
+
+def lint_topic_details(topic_dir) -> dict[str, list[LintIssue]]:
+    """Like :func:`lint_topic`, with the page each issue refers to.
+
+    Args:
+        topic_dir: Path to the topic root directory.
+
+    Returns:
+        ``{"pro": [LintIssue, ...], "con": [...]}`` in the order ``run_lint``
+        reports them; each ``message`` is the text ``lint_topic`` returns.
+    """
     topic_dir = Path(topic_dir)
-    results: dict[str, list[str]] = {}
+    results: dict[str, list[LintIssue]] = {}
     for side in ("pro", "con"):
-        issues = _lint_side(side, topic_dir / "wiki" / side)
+        issues = _lint_side_details(side, topic_dir / "wiki" / side)
         logger.info("lint side=%s issues=%d", side, len(issues))
         results[side] = issues
     return results
@@ -78,18 +111,23 @@ def lint_topic(topic_dir) -> dict[str, list[str]]:
 
 def _lint_side(side: str, wiki_dir: Path) -> list[str]:
     """Run all checks for one wiki side. Returns a list of issue descriptions."""
-    issues: list[str] = []
+    return [issue.message for issue in _lint_side_details(side, wiki_dir)]
+
+
+def _lint_side_details(side: str, wiki_dir: Path) -> list[LintIssue]:
+    """Run all checks for one wiki side. Returns the issues with their pages."""
+    issues: list[LintIssue] = []
 
     # 1. Directory existence
     if not wiki_dir.exists():
-        issues.append(f"wiki/{side}/ does not exist")
+        issues.append(LintIssue(f"wiki/{side}/ does not exist"))
         return issues
 
     concept_pages = _get_concept_pages(wiki_dir)
 
     # 2. Non-empty
     if not concept_pages:
-        issues.append(f"wiki/{side}/ has no concept pages")
+        issues.append(LintIssue(f"wiki/{side}/ has no concept pages"))
         return issues
 
     valid_stems = {p.stem for p in concept_pages}
@@ -97,27 +135,27 @@ def _lint_side(side: str, wiki_dir: Path) -> list[str]:
     # 3. index.md existence
     index_path = wiki_dir / "index.md"
     if not index_path.exists():
-        issues.append("index.md is missing")
+        issues.append(LintIssue("index.md is missing"))
     else:
         index_content = index_path.read_text(encoding="utf-8")
 
         # 4. Orphaned pages (concept page not referenced in index.md)
         for page in concept_pages:
             if not _stem_referenced(page.stem, index_content):
-                issues.append(f"Orphaned page: {page.name} (not referenced in index.md)")
+                issues.append(LintIssue(f"Orphaned page: {page.name} (not referenced in index.md)", page.name))
 
         # 5. Broken links in index.md
-        issues.extend(_check_broken_links(index_path, valid_stems))
+        issues.extend(_broken_link_issues(index_path, valid_stems))
 
     # 6. Broken links in concept pages
     for page in concept_pages:
-        issues.extend(_check_broken_links(page, valid_stems))
+        issues.extend(_broken_link_issues(page, valid_stems))
 
     # 7. Auto-mode checks (sources.json present → auto mode)
     sources_json_path = wiki_dir / "sources.json"
     if sources_json_path.exists():
-        issues.extend(_check_sources_json(sources_json_path, wiki_dir))
-        issues.extend(_check_frontmatter(concept_pages))
+        issues.extend(_sources_json_issues(sources_json_path, wiki_dir))
+        issues.extend(_frontmatter_issues(concept_pages))
 
     return issues
 
@@ -147,55 +185,69 @@ def _stem_referenced(stem: str, text: str) -> bool:
 
 def _check_broken_links(page: Path, valid_stems: set[str]) -> list[str]:
     """Find [[wiki-links]] in page that don't resolve to any concept page."""
-    issues: list[str] = []
+    return [issue.message for issue in _broken_link_issues(page, valid_stems)]
+
+
+def _broken_link_issues(page: Path, valid_stems: set[str]) -> list[LintIssue]:
+    """:func:`_check_broken_links`, with ``page`` as each issue's page."""
+    issues: list[LintIssue] = []
     try:
         content = page.read_text(encoding="utf-8")
     except OSError:
-        return [f"Could not read {page.name}"]
+        return [LintIssue(f"Could not read {page.name}", page.name)]
 
     for match in re.finditer(r'\[\[([^\]]+)\]\]', content):
         link = match.group(1)
         if link not in valid_stems and slugify(link) not in valid_stems:
-            issues.append(f"Broken link in {page.name}: [[{link}]]")
+            issues.append(LintIssue(f"Broken link in {page.name}: [[{link}]]", page.name))
 
     return issues
 
 
 def _check_sources_json(sources_json_path: Path, wiki_dir: Path) -> list[str]:
     """Verify sources.json is valid and all used_in entries point to real files."""
-    issues: list[str] = []
+    return [issue.message for issue in _sources_json_issues(sources_json_path, wiki_dir)]
+
+
+def _sources_json_issues(sources_json_path: Path, wiki_dir: Path) -> list[LintIssue]:
+    """:func:`_check_sources_json`; these issues have no page to point to."""
+    issues: list[LintIssue] = []
     try:
         data = json.loads(sources_json_path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
-        return ["sources.json is malformed or unreadable"]
+        return [LintIssue("sources.json is malformed or unreadable")]
 
     for record in data.get("sources", []):
         for filename in record.get("used_in", []):
             if not (wiki_dir / filename).exists():
-                issues.append(
-                    f"sources.json: used_in '{filename}' does not exist"
-                )
+                # The page it names is missing, so there is no page to point to.
+                issues.append(LintIssue(f"sources.json: used_in '{filename}' does not exist"))
 
     return issues
 
 
 def _check_frontmatter(concept_pages: list[Path]) -> list[str]:
     """Verify each auto-mode article has required frontmatter fields."""
-    issues: list[str] = []
+    return [issue.message for issue in _frontmatter_issues(concept_pages)]
+
+
+def _frontmatter_issues(concept_pages: list[Path]) -> list[LintIssue]:
+    """:func:`_check_frontmatter`, with the article as each issue's page."""
+    issues: list[LintIssue] = []
     for page in concept_pages:
         try:
             content = page.read_text(encoding="utf-8")
         except OSError:
             continue
         if not content.startswith("---"):
-            issues.append(f"{page.name}: missing frontmatter")
+            issues.append(LintIssue(f"{page.name}: missing frontmatter", page.name))
             continue
         # Scope the check to the frontmatter block only (between the two "---" fences)
         end = content.find("\n---", 3)
         frontmatter_block = content[: end + 4] if end != -1 else content
         for field in _AUTO_REQUIRED_FIELDS:
             if field not in frontmatter_block:
-                issues.append(f"{page.name}: frontmatter missing '{field.rstrip(':')}'")
+                issues.append(LintIssue(f"{page.name}: frontmatter missing '{field.rstrip(':')}'", page.name))
     return issues
 
 

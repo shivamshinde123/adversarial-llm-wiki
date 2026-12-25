@@ -76,8 +76,14 @@ function fakeInvoke(external: string[]) {
         const hostile = '\n\n<script>window.__pwned=1</script> <img src=x onerror="window.__pwned=1"> [x](javascript:window.__pwned=1) [f](file:///C:/x) [w](https://example.org/w)\n';
         return { found: true, page: { side, name: page, content: content + hostile, modified: '2026-04-08T12:00:00Z' } };
       }
-      case IPC_CHANNELS.topicsLint:
-        return { found: true, passed: true, pro: { passed: true, issues: 0 }, con: { passed: true, issues: 0 } };
+      case IPC_CHANNELS.topicsLint: {
+        // A broken link's text is whatever a model wrote, so the issue text can carry markup.
+        const details = [
+          { message: 'Broken link in talent-pool.md: [[<img src=x onerror="window.__pwned=1">]]', page: 'talent-pool.md' },
+          { message: 'index.md is missing', page: null },
+        ];
+        return { found: true, passed: false, pro: { passed: false, issues: 2, details }, con: { passed: true, issues: 0, details: [] } };
+      }
       case IPC_CHANNELS.debatesList:
         return {
           found: true,
@@ -190,6 +196,28 @@ describe('renderer bundle boots in a page', () => {
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
     assert.equal(doc.getElementById('debates-tab-panel')!.hidden, true);
     assert.equal(doc.querySelector('#wiki-content-con h1')?.textContent, 'Mentoring Gaps');
+
+    // The Health tab runs the offline checks with no key set and links each issue to its page.
+    click(doc.getElementById('tab-health'));
+    await settle();
+    assert.equal(doc.getElementById('health-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('health-status')!.textContent, 'The check found 2 issues.');
+    assert.equal(doc.getElementById('health-verdict-pro')!.textContent, 'Failed: 2 issues found.');
+    assert.equal(doc.getElementById('health-verdict-con')!.textContent, 'Passed: no issues found.');
+    const healthPanel = doc.getElementById('health-tab-panel')!;
+    assert.deepEqual(
+      [...healthPanel.querySelectorAll('.health-issue-text')].map((e) => e.textContent),
+      ['Broken link in talent-pool.md: [[<img src=x onerror="window.__pwned=1">]]', 'index.md is missing'],
+    );
+    assert.equal(healthPanel.querySelectorAll('script, img, a').length, 0);
+    const opens = [...healthPanel.querySelectorAll('.health-open')];
+    assert.equal(opens.length, 1);
+    click(opens[0]!);
+    await settle();
+    assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('health-tab-panel')!.hidden, true);
+    assert.equal(doc.querySelector('#wiki-content-pro h1')?.textContent, 'Talent Pool');
+    assert.equal(win['__pwned'], undefined);
     assert.deepEqual(errors, []);
   });
 });
