@@ -1,0 +1,153 @@
+name: Windows installer
+
+# Builds the unsigned per-user Windows x64 NSIS installer and smoke-tests it as
+# a standard user: install, launch, helper handshake (fake mode), uninstall.
+# The installer is uploaded as a workflow artifact only. Nothing is signed or
+# published to Releases, and no secret is used.
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-installer-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  installer:
+    name: Windows x64 installer (unsigned) and smoke test
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      # Builds are unsigned; never let electron-builder look for a certificate.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      # The smoke test makes no model call; an empty key fails fast if anything tries.
+      ANTHROPIC_API_KEY: ''
+      BUILD_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: desktop
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node from desktop/.nvmrc
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: desktop/.nvmrc
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Set up uv (builds the bundled Python runtime)
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Record toolchain
+        run: |
+          $npm = npm --version
+          $uv = (uv --version) -replace '^uv\s+(\S+).*$', '$1'
+          "BUILD_NPM_VERSION=$npm" >> $env:GITHUB_ENV
+          "BUILD_UV_VERSION=$uv" >> $env:GITHUB_ENV
+          node --version
+          "npm $npm"
+          "uv $uv"
+          "Runner image: $env:ImageOS $env:ImageVersion"
+
+      - name: Install from lockfile
+        run: npm ci
+
+      - name: Build bundled Python runtime (embeddable CPython 3.12 + uv.lock wheels)
+        run: npm run bundle:python
+
+      - name: Build bundles
+        run: npm run build
+
+      - name: Package unsigned per-user NSIS installer, Windows x64 (publishing disabled)
+        run: npx electron-builder --win nsis --x64 --publish never
+
+      - name: Verify fuses in the packaged executable
+        run: node scripts/verify-fuses.mjs "release/win-unpacked/Adversarial Wiki.exe"
+
+      - name: Verify the packaged Python bundle matches uv.lock
+        run: uv run --no-project --python 3.12 python -I scripts/build_python_bundle.py --verify release/win-unpacked/resources/python
+
+      - name: Check the installer is unsigned and nothing else was produced for publishing
+        run: |
+          $installers = @(Get-ChildItem release -File -Filter '*-setup.exe')
+          if ($installers.Count -ne 1) { throw "Expected one installer, found $($installers.Count)" }
+          $status = (Get-AuthenticodeSignature -LiteralPath $installers[0].FullName).Status
+          "Installer: $($installers[0].Name), signature status: $status"
+          if ("$status" -ne 'NotSigned') { throw "Expected an unsigned installer, got signature status $status" }
+          $updateFiles = @(Get-ChildItem release -File | Where-Object { $_.Name -match '^latest.*\.yml$|\.blockmap$' })
+          if ($updateFiles.Count -ne 0) { throw "Unexpected update metadata: $($updateFiles.Name -join ', ')" }
+
+      - name: Write SHA256SUMS and build info
+        run: node scripts/write-build-info.mjs
+
+      - name: Install, launch, helper handshake and uninstall as a standard user
+        run: |
+          $installer = Get-ChildItem release -File -Filter '*-setup.exe' | Select-Object -First 1
+          ./scripts/windows-installer-smoke.ps1 -InstallerPath $installer.FullName -ResultDir installer-smoke
+
+      - name: Name artifact
+        id: artifact
+        if: always()
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $short = $env:BUILD_HEAD_SHA.Substring(0, 12)
+          "name=adversarial-wiki-$version-$short-win-x64-unsigned" >> $env:GITHUB_OUTPUT
+
+      - name: Upload installer artifact
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.artifact.outputs.name }}
+          path: |
+            desktop/release/*-setup.exe
+            desktop/release/SHA256SUMS
+            desktop/release/build-info.json
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Record artifact
+        env:
+          ARTIFACT_NAME: ${{ steps.artifact.outputs.name }}
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+        run: |
+          $sums = (Get-Content release/SHA256SUMS -Raw).Trim()
+          "Artifact: $env:ARTIFACT_NAME"
+          "Artifact zip SHA-256: $env:ARTIFACT_DIGEST"
+          "Artifact URL: $env:ARTIFACT_URL"
+          "SHA256SUMS: $sums"
+          @(
+            '### Artifact'
+            "- Name: ``$env:ARTIFACT_NAME`` (kept 14 days; not published)"
+            "- Download: $env:ARTIFACT_URL"
+            "- Artifact zip SHA-256: ``$env:ARTIFACT_DIGEST``"
+            "- SHA256SUMS: ``$sums``"
+          ) -join "`n" | Add-Content -Path $env:GITHUB_STEP_SUMMARY
+
+      - name: Upload smoke-test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-smoke-${{ github.run_id }}
+          path: |
+            desktop/installer-smoke/
+            desktop/release/build-info.json
+            desktop/release/builder-debug.yml
+          if-no-files-found: ignore
+          retention-days: 14
