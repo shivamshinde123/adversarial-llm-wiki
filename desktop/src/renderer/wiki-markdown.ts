@@ -270,6 +270,11 @@ export interface WikiRenderer {
   render(markdown: string, pages: readonly string[]): RenderedPage;
   /** The same output as an HTML string (tests and diagnostics). */
   renderToString(markdown: string, pages: readonly string[]): string;
+  /**
+   * Renders markdown that has no frontmatter (debate text) to a sanitized
+   * fragment, so a leading `---` block in model output stays visible text.
+   */
+  renderBody(markdown: string, pages: readonly string[]): DocumentFragment;
 }
 
 export function createWikiRenderer(window: WindowLike): WikiRenderer {
@@ -286,6 +291,11 @@ export function createWikiRenderer(window: WindowLike): WikiRenderer {
     renderToString(markdown: string, pages: readonly string[]): string {
       const { body } = splitFrontmatter(markdown);
       return purify.sanitize(toHtml(body, pages), { ...PURIFY_CONFIG, RETURN_TRUSTED_TYPE: false });
+    },
+    renderBody(markdown: string, pages: readonly string[]): DocumentFragment {
+      const fragment = purify.sanitize(toHtml(markdown.replace(/\r\n?/g, '\n'), pages), { ...PURIFY_CONFIG, RETURN_DOM_FRAGMENT: true });
+      if (fragment === null) throw new Error('The sanitizer returned no content');
+      return fragment;
     },
   });
 }

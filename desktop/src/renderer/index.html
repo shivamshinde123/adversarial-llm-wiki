@@ -50,6 +50,9 @@
             <button type="button" role="tab" id="tab-compile" aria-selected="false" aria-controls="compile-tab-panel" tabindex="-1">
               Sources and Compile
             </button>
+            <button type="button" role="tab" id="tab-debates" aria-selected="false" aria-controls="debates-tab-panel" tabindex="-1">
+              Debates
+            </button>
           </div>
           <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki">
             <div class="wiki-toolbar">
@@ -169,6 +172,77 @@
               <ol class="compile-log" id="compile-log" aria-label="Compile steps" aria-live="polite"></ol>
             </div>
             <p class="message" id="compile-result" role="alert"></p>
+          </div>
+          <div id="debates-tab-panel" role="tabpanel" aria-labelledby="tab-debates" hidden>
+            <div class="debates-layout">
+              <aside class="debate-history" aria-labelledby="debate-history-title">
+                <div class="sidebar-head">
+                  <h3 id="debate-history-title">Past debates</h3>
+                  <button type="button" id="debate-new">New debate</button>
+                </div>
+                <p class="message" id="debate-history-status" role="status"></p>
+                <ul class="debate-list" id="debate-list" aria-labelledby="debate-history-title"></ul>
+              </aside>
+
+              <section class="debate-main" aria-label="Debate">
+                <form id="debate-question-form" class="debate-question-form" novalidate>
+                  <label for="debate-question">Ask both wikis a question</label>
+                  <textarea id="debate-question" rows="2" maxlength="4000" spellcheck="true" placeholder="Should our team go fully remote?"></textarea>
+                  <p class="hint">
+                    Each wiki argues its side, then the app surfaces the assumption each side makes that the other does
+                    not challenge. Asking the same question again starts a new debate; earlier ones are kept.
+                  </p>
+                  <div class="actions">
+                    <button type="submit" id="debate-ask" class="primary">Ask</button>
+                  </div>
+                </form>
+                <p class="notice" id="debate-blocked" role="status" hidden></p>
+
+                <div id="debate-view" hidden>
+                  <h3 class="debate-title" id="debate-title"></h3>
+                  <p class="hint" id="debate-meta"></p>
+                  <div class="actions debate-toolbar">
+                    <button type="button" id="debate-stop" hidden>Stop</button>
+                  </div>
+                  <ol class="debate-stages" id="debate-stages" aria-label="Debate steps" aria-live="polite" hidden></ol>
+                  <div class="debate-panels" id="debate-panels">
+                    <article class="debate-panel" id="debate-panel-pro" data-side="pro" aria-labelledby="debate-heading-pro">
+                      <h4 class="pane-heading" id="debate-heading-pro">Wiki A argues (Pro)</h4>
+                      <div class="markdown" id="debate-pro"></div>
+                    </article>
+                    <article class="debate-panel" id="debate-panel-con" data-side="con" aria-labelledby="debate-heading-con">
+                      <h4 class="pane-heading" id="debate-heading-con">Wiki B argues (Con)</h4>
+                      <div class="markdown" id="debate-con"></div>
+                    </article>
+                    <article class="debate-panel debate-panel-assumptions" id="debate-panel-assumptions" aria-labelledby="debate-heading-assumptions">
+                      <h4 class="pane-heading" id="debate-heading-assumptions">Hidden assumptions</h4>
+                      <div class="markdown" id="debate-assumptions"></div>
+                    </article>
+                  </div>
+                  <ol class="debate-rounds" id="debate-rounds" aria-label="Your answers so far"></ol>
+                  <section class="debate-questions" id="debate-questions" aria-labelledby="debate-questions-title">
+                    <h4 id="debate-questions-title">Before you decide, answer these</h4>
+                    <div class="markdown" id="debate-latest-questions"></div>
+                  </section>
+                  <form id="debate-answer-form" class="debate-answer-form" novalidate>
+                    <label for="debate-answer" id="debate-answer-label">Your answers</label>
+                    <textarea id="debate-answer" rows="4" maxlength="20000" spellcheck="true"></textarea>
+                    <p class="hint">
+                      Answer one or more of the questions. Typing <code>stop</code> or <code>exit</code>, or pressing Stop,
+                      ends the debate as in the command line; it stays saved and can be reopened from Past debates.
+                    </p>
+                    <div class="actions">
+                      <button type="submit" id="debate-send" class="primary">Answer</button>
+                    </div>
+                  </form>
+                  <details class="debate-output" id="debate-output">
+                    <summary>output.md</summary>
+                    <div class="markdown" id="debate-output-content"></div>
+                  </details>
+                </div>
+                <p class="message" id="debate-result" role="alert"></p>
+              </section>
+            </div>
           </div>
         </div>
       </section>

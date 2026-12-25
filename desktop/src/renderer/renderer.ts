@@ -4,9 +4,10 @@
  *
  * Screens: the first-run flow (workspace, then an optional key), the topic
  * library (`library.ts`: sidebar, New topic dialog, Wiki tab), the Sources
- * and Compile tab (`compile-screen.ts`) and Settings.
+ * and Compile tab (`compile-screen.ts`), the Debates tab
+ * (`debate-screen.ts`) and Settings.
  * Every dynamic value is written with `textContent`, never as HTML; wiki
- * markdown reaches the page only as the sanitized fragment from
+ * and debate markdown reach the page only as the sanitized fragment from
  * `wiki-markdown.ts`.
  *
  * The API key is read from a password field, the field is cleared at once,
@@ -16,6 +17,7 @@
 import { normalizeApiKey, normalizeModel, type KeyTestResult, type SettingsView } from '../shared/settings-contract.ts';
 import type { WikiApi } from '../shared/renderer-api.ts';
 import { CompileScreen } from './compile-screen.ts';
+import { DebateScreen } from './debate-screen.ts';
 import { Library, type LayoutStore } from './library.ts';
 import { createWikiRenderer, routeLinkClick } from './wiki-markdown.ts';
 
@@ -89,15 +91,20 @@ function layoutStore(): LayoutStore | null {
   }
 }
 
-// The Sources and Compile tab follows whichever topic the library shows.
+// The Sources and Compile tab and the Debates tab follow whichever topic the library shows.
 let compileScreen: CompileScreen | null = null;
+let debateScreen: DebateScreen | null = null;
+const wikiRenderer = createWikiRenderer(window);
 
 const library = new Library({
   document,
   api: window.wiki,
-  renderer: createWikiRenderer(window),
+  renderer: wikiRenderer,
   storage: layoutStore(),
-  onTopicShown: (topic) => compileScreen?.show(topic),
+  onTopicShown: (topic) => {
+    compileScreen?.show(topic);
+    debateScreen?.show(topic);
+  },
 });
 
 compileScreen = new CompileScreen({
@@ -108,8 +115,15 @@ compileScreen = new CompileScreen({
   onCompiled: () => library.reload(),
   onSourcesChanged: (topic) => library.refreshTopic(topic),
 });
-window.addEventListener('online', () => compileScreen?.setOnline(true));
-window.addEventListener('offline', () => compileScreen?.setOnline(false));
+debateScreen = new DebateScreen({ document, api: window.wiki, renderer: wikiRenderer, online: () => navigator.onLine });
+window.addEventListener('online', () => {
+  compileScreen?.setOnline(true);
+  debateScreen?.setOnline(true);
+});
+window.addEventListener('offline', () => {
+  compileScreen?.setOnline(false);
+  debateScreen?.setOnline(false);
+});
 
 function show(view: View): void {
   ui.home.hidden = view !== 'home';
@@ -146,6 +160,7 @@ function render(): void {
   if (settings === null) return;
   ui.homeKeyNotice.hidden = settings.apiKey.configured;
   compileScreen?.setKeyConfigured(settings.apiKey.configured);
+  debateScreen?.setKeyConfigured(settings.apiKey.configured);
   ui.firstRunDefaultPath.textContent = settings.workspace.defaultPath;
   showWarning(ui.firstRunStorageWarning, settings);
   showWarning(ui.storageWarning, settings);
@@ -321,7 +336,11 @@ async function start(): Promise<void> {
   // other link (javascript:, file:, data:, ...) does nothing.
   document.addEventListener('click', (event) => {
     routeLinkClick(event, {
-      openPage: (side, page) => void library.openPage(side, page),
+      // A citation in a debate opens the cited article in the Wiki tab.
+      openPage: (side, page) => {
+        library.selectSection('wiki');
+        void library.openPage(side, page);
+      },
       openExternal: (url) =>
         void window.wiki.shell.openExternal(url).catch(() => say(ui.status, 'That link cannot be opened.', 'error')),
     });
