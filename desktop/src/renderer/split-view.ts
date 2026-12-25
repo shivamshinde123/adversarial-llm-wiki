@@ -241,7 +241,7 @@ export class SplitView {
       top: byId<HTMLElement>(doc, `half-top-${side}`),
       title: byId<HTMLElement>(doc, `half-title-${side}`),
       expand: byId<HTMLButtonElement>(doc, `expand-${side}`),
-      sources: byId<HTMLButtonElement>(doc, `sources-${side}`),
+      sources: byId<HTMLButtonElement>(doc, `hide-sources-${side}`),
       stance: byId<HTMLElement>(doc, `stance-${side}`),
       status: byId<HTMLElement>(doc, `half-status-${side}`),
       empty: byId<HTMLElement>(doc, `half-empty-${side}`),

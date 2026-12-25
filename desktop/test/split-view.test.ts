@@ -243,8 +243,8 @@ describe('Both sides split view', () => {
     await settle();
     const state = (side: WikiSide) => [
       m.$(`half-${side}`).dataset['collapsed'],
-      m.$(`sources-${side}`).getAttribute('aria-expanded'),
-      m.text(`sources-${side}`),
+      m.$(`hide-sources-${side}`).getAttribute('aria-expanded'),
+      m.text(`hide-sources-${side}`),
       m.$(`claims-${side}`).hidden,
       m.$(`card-${side}`).hidden,
     ];
@@ -252,7 +252,7 @@ describe('Both sides split view', () => {
     assert.deepEqual(state('pro'), ['false', 'true', 'Hide sources', false, false]);
     assert.deepEqual(state('con'), ['false', 'true', 'Hide sources', false, false]);
     for (const side of ['pro', 'con'] as const) {
-      const toggle = m.$<HTMLButtonElement>(`sources-${side}`);
+      const toggle = m.$<HTMLButtonElement>(`hide-sources-${side}`);
       assert.equal(toggle.tagName, 'BUTTON');
       assert.equal(toggle.type, 'button');
       assert.equal(toggle.className, 'pill-toggle');
@@ -260,11 +260,11 @@ describe('Both sides split view', () => {
       for (const id of toggle.getAttribute('aria-controls')!.split(' ')) assert.ok(m.$(id), `${id} exists`);
       // The toggle sits in the sticky header with the side's label, stance and room toggle.
       const top = m.$(`half-top-${side}`);
-      for (const id of [`half-title-${side}`, `sources-${side}`, `expand-${side}`, `stance-${side}`]) assert.ok(top.contains(m.$(id)), id);
+      for (const id of [`half-title-${side}`, `hide-sources-${side}`, `expand-${side}`, `stance-${side}`]) assert.ok(top.contains(m.$(id)), id);
     }
 
     // Side A only: its rows and card go, its header, stance and source count stay; Side B is untouched.
-    m.click(m.$('sources-pro'));
+    m.click(m.$('hide-sources-pro'));
     assert.deepEqual(state('pro'), ['true', 'false', 'Show sources', true, true]);
     assert.deepEqual(state('con'), ['false', 'true', 'Hide sources', false, false]);
     assert.equal(m.view.collapsed('pro'), true);
@@ -276,7 +276,7 @@ describe('Both sides split view', () => {
     assert.equal(m.$$('#claims-pro .claim').length, 3, 'the rows are kept, only hidden');
 
     // Both: the question, both headers and the answer box remain, and the box still sends.
-    m.click(m.$('sources-con'));
+    m.click(m.$('hide-sources-con'));
     assert.deepEqual(state('con'), ['true', 'false', 'Show sources', true, true]);
     assert.equal(m.text('split-question'), 'Should we go remote?');
     assert.equal(m.$('split-footer').hidden, false);
@@ -304,8 +304,8 @@ describe('Both sides split view', () => {
     assert.deepEqual(state('pro'), ['true', 'false', 'Show sources', true, true], 'a saved round keeps the choice');
 
     // Showing them again brings back the same rows and the card.
-    m.click(m.$('sources-pro'));
-    m.click(m.$('sources-con'));
+    m.click(m.$('hide-sources-pro'));
+    m.click(m.$('hide-sources-con'));
     assert.deepEqual(state('pro'), ['false', 'true', 'Hide sources', false, false]);
     assert.deepEqual(state('con'), ['false', 'true', 'Hide sources', false, false]);
     assert.deepEqual(claimNames(m, 'pro'), ['Productivity Gains', 'Commute Savings', 'Talent Pool']);
@@ -331,16 +331,16 @@ describe('Both sides split view', () => {
     await settle();
     assert.equal(m.view.collapsed('con'), false);
     assert.equal(m.$('claims-con').hidden, false);
-    assert.equal(m.$('sources-con').getAttribute('aria-expanded'), 'true');
-    assert.equal(m.text('sources-con'), 'Hide sources');
+    assert.equal(m.$('hide-sources-con').getAttribute('aria-expanded'), 'true');
+    assert.equal(m.text('hide-sources-con'), 'Hide sources');
   });
 
   it('has no sources toggle on a side with no wiki yet', async () => {
     const m = setup({ debates: [] });
     m.view.show(topic('remote-work', { pro: true, con: false }));
     await settle();
-    assert.equal(m.$('sources-pro').hidden, false);
-    assert.equal(m.$('sources-con').hidden, true);
+    assert.equal(m.$('hide-sources-pro').hidden, false);
+    assert.equal(m.$('hide-sources-con').hidden, true);
     assert.equal(m.$('half-empty-con').hidden, false);
   });
 
@@ -373,7 +373,7 @@ describe('Both sides split view', () => {
     box(name, 300, 330);
     name.focus();
     assert.equal(scrollTop, 402);
-    m.$('sources-pro').focus();
+    m.$('hide-sources-pro').focus();
     assert.equal(scrollTop, 402);
   });
 
