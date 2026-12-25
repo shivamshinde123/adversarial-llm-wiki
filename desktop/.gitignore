@@ -4,3 +4,4 @@ release/
 self-check/
 resources/
 .cache/
+installer-smoke/
