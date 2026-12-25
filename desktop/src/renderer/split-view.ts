@@ -20,8 +20,9 @@
  *
  * Each half's sources (its claim rows and assumption card) can be hidden
  * on their own (issue #61), leaving the side's header, the question and
- * the answer box. The side headers and the footer are sticky in CSS, so
- * they stay on screen while the claims scroll.
+ * the answer box. Each side's label-and-toggles row and the answer box are
+ * sticky in CSS, so they stay on screen while the claims scroll; a focused
+ * control is scrolled out from under them.
  *
  * Wiki and debate text is untrusted model output. Plain text is written
  * with `textContent`; the only markup is the sanitized fragment from
@@ -238,7 +239,7 @@ export class SplitView {
     const doc = this.#doc;
     const half = (side: WikiSide) => ({
       root: byId<HTMLElement>(doc, `half-${side}`),
-      top: byId<HTMLElement>(doc, `half-top-${side}`),
+      head: byId<HTMLElement>(doc, `half-head-${side}`),
       title: byId<HTMLElement>(doc, `half-title-${side}`),
       expand: byId<HTMLButtonElement>(doc, `expand-${side}`),
       sources: byId<HTMLButtonElement>(doc, `hide-sources-${side}`),
@@ -256,7 +257,6 @@ export class SplitView {
     });
     this.#ui = {
       split: byId<HTMLElement>(doc, 'split-view'),
-      footer: byId<HTMLElement>(doc, 'split-footer'),
       question: byId<HTMLElement>(doc, 'split-question'),
       status: byId<HTMLElement>(doc, 'split-status'),
       half: { pro: half('pro'), con: half('con') },
@@ -667,6 +667,8 @@ export class SplitView {
     const load = data.sides[side];
     const topic = data.topic.name;
     half.title.textContent = SPLIT_MESSAGES.sideTitle(side, topic);
+    // The pinned row keeps the label to one line; a long topic name is cut with an ellipsis, so the full one is a tooltip.
+    half.title.title = half.title.textContent;
     half.empty.hidden = load.kind !== 'missing';
     half.meta.hidden = load.kind !== 'ready';
     this.#renderVisibility(side);
@@ -956,20 +958,29 @@ export class SplitView {
   }
 
   /**
-   * Keeps a focused claim row, card link or meta line clear of the sticky side header and
-   * answer bar: when either covers it, the scroll container moves just enough to show it.
+   * Keeps a focused control of the view clear of the pinned side header and answer box: when
+   * either covers it, the scroll container moves just enough to show it. The header's pinned
+   * extent is its own height from the top of the scroll container, whether or not it is
+   * pinned at this moment, so a control is cleared before the header reaches it too.
    */
-  #keepFocusVisible(side: WikiSide, target: HTMLElement): void {
-    const half = this.#ui.half[side];
-    if (half.top.contains(target)) return;
-    const scroller = scrollParent(half.root);
+  #keepFocusVisible(target: HTMLElement): void {
+    const ui = this.#ui;
+    if (ui.form.contains(target)) return;
+    const half = WIKI_SIDES.map((side) => ui.half[side]).find((h) => h.root.contains(target));
+    if (half?.head.contains(target)) return;
+    const scroller = scrollParent(ui.split);
     if (scroller === null) return;
+    const view = scroller.getBoundingClientRect();
+    const top = view.top + (half === undefined ? 0 : half.head.offsetHeight);
+    const bottom = ui.form.hidden ? view.bottom : Math.min(view.bottom, ui.form.getBoundingClientRect().top);
     const box = target.getBoundingClientRect();
-    const top = half.top.getBoundingClientRect().bottom;
-    const bottom = this.#ui.footer.getBoundingClientRect().top;
     const margin = 8;
-    if (box.top < top) scroller.scrollTop -= top - box.top + margin;
-    else if (box.bottom > bottom && box.height < bottom - top) scroller.scrollTop += box.bottom - bottom + margin;
+    if (box.top < top + margin) {
+      scroller.scrollTop -= top + margin - box.top;
+    } else if (box.bottom > bottom - margin) {
+      // Down far enough to show the bottom edge, but never so far that the top goes under the header.
+      scroller.scrollTop += Math.min(box.bottom - (bottom - margin), box.top - (top + margin));
+    }
   }
 
   #paragraph(text: string): HTMLElement {
@@ -985,10 +996,17 @@ export class SplitView {
     for (const side of WIKI_SIDES) {
       ui.half[side].expand.addEventListener('click', () => this.toggleExpanded(side));
       ui.half[side].sources.addEventListener('click', () => this.toggleSources(side));
-      ui.half[side].root.addEventListener('focusin', (event) => this.#keepFocusVisible(side, event.target as HTMLElement));
       ui.half[side].build.addEventListener('click', () => this.#openCompile());
     }
     ui.footerBuild.addEventListener('click', () => this.#openCompile());
+    ui.split.addEventListener('focusin', (event) => {
+      const target = event.target as HTMLElement;
+      this.#keepFocusVisible(target);
+      // The browser may scroll the focused control into view after this event: check again once it has.
+      this.#doc.defaultView?.requestAnimationFrame?.(() => {
+        if (this.#doc.activeElement === target) this.#keepFocusVisible(target);
+      });
+    });
     ui.form.addEventListener('submit', (event) => {
       event.preventDefault();
       void this.send();

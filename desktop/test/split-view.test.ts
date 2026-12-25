@@ -258,9 +258,11 @@ describe('Both sides split view', () => {
       assert.equal(toggle.className, 'pill-toggle');
       assert.deepEqual(toggle.getAttribute('aria-controls')!.split(' '), [`claims-${side}`, `card-${side}`]);
       for (const id of toggle.getAttribute('aria-controls')!.split(' ')) assert.ok(m.$(id), `${id} exists`);
-      // The toggle sits in the sticky header with the side's label, stance and room toggle.
-      const top = m.$(`half-top-${side}`);
-      for (const id of [`half-title-${side}`, `hide-sources-${side}`, `expand-${side}`, `stance-${side}`]) assert.ok(top.contains(m.$(id)), id);
+      // The toggle sits in the pinned label row with the side's label and room toggle; the stance scrolls.
+      const head = m.$(`half-head-${side}`);
+      for (const id of [`half-title-${side}`, `hide-sources-${side}`, `expand-${side}`]) assert.ok(head.contains(m.$(id)), id);
+      assert.equal(head.contains(m.$(`stance-${side}`)), false, 'the stance is not pinned');
+      assert.equal(m.$(`half-title-${side}`).title, m.text(`half-title-${side}`), 'the label keeps its full text as a tooltip');
     }
 
     // Side A only: its rows and card go, its header, stance and source count stay; Side B is untouched.
@@ -281,6 +283,9 @@ describe('Both sides split view', () => {
     assert.equal(m.text('split-question'), 'Should we go remote?');
     assert.equal(m.$('split-footer').hidden, false);
     assert.equal(m.$('answer-form').hidden, false);
+    // Only the answer form is pinned; the questions sit in the page above it.
+    assert.equal(m.$('split-footer').contains(m.$('answer-form')), false);
+    assert.equal(m.$('answer-form').parentElement, m.$('split-footer').parentElement);
     assert.equal(m.$<HTMLInputElement>('answer-input').disabled, false);
     assert.equal(m.$<HTMLButtonElement>('answer-send').disabled, false);
     assert.equal(m.text('questions-title'), '3 questions for you');
@@ -344,37 +349,47 @@ describe('Both sides split view', () => {
     assert.equal(m.$('half-empty-con').hidden, false);
   });
 
-  it('scrolls a focused claim out from under the sticky header and answer bar', async () => {
+  it('scrolls a focused claim out from under the pinned label row and answer bar', async () => {
     const m = setup();
     m.view.show(topic('remote-work'));
     await settle();
-    // jsdom has no layout: give the scroll container, the sticky parts and a claim their boxes.
+    // jsdom has no layout: give the scroll container, the pinned parts and a claim their boxes.
     const scroller = m.$('home-view');
     scroller.style.overflowY = 'auto';
     let scrollTop = 0;
     Object.defineProperty(scroller, 'scrollTop', { get: () => scrollTop, set: (v: number) => (scrollTop = v), configurable: true });
     const box = (element: Element, top: number, bottom: number) =>
       Object.defineProperty(element, 'getBoundingClientRect', { value: () => ({ top, bottom, height: bottom - top }), configurable: true });
-    box(m.$('half-top-pro'), 72, 290);
-    box(m.$('split-footer'), 560, 800);
+    box(scroller, 72, 800);
+    Object.defineProperty(m.$('half-head-pro'), 'offsetHeight', { value: 68, configurable: true });
+    box(m.$('answer-form'), 650, 800);
+    const top = 72 + 68 + 8;
     const name = m.$$('#claims-pro .claim-name')[2]!;
     // Under the answer bar: scrolled down just past it.
-    box(name, 600, 630);
+    box(name, 660, 690);
     name.focus();
-    assert.equal(scrollTop, 630 - 560 + 8);
+    assert.equal(scrollTop, 690 - (650 - 8));
     name.blur();
-    // Under the header: scrolled up just past it.
+    // Under the label row: scrolled up just past it.
     scrollTop = 500;
-    box(name, 200, 230);
+    box(name, 100, 130);
     name.focus();
-    assert.equal(scrollTop, 500 - (290 - 200 + 8));
+    assert.equal(scrollTop, 500 - (top - 100));
     name.blur();
-    // Already clear, or the header's own controls: nothing moves.
+    // Taller than the gap between them: its top is kept in view.
+    scrollTop = 0;
+    box(name, 400, 900);
+    name.focus();
+    assert.equal(scrollTop, 400 - top);
+    name.blur();
+    // Already clear, the label row's own controls or the answer box: nothing moves.
+    scrollTop = 300;
     box(name, 300, 330);
     name.focus();
-    assert.equal(scrollTop, 402);
+    assert.equal(scrollTop, 300);
     m.$('hide-sources-pro').focus();
-    assert.equal(scrollTop, 402);
+    m.$('answer-input').focus();
+    assert.equal(scrollTop, 300);
   });
 
   it('opens a claim in the reader, follows [[wiki-links]] and goes back', async () => {

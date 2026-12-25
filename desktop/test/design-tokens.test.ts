@@ -97,11 +97,12 @@ describe('styles.css', () => {
     expect('.assumption-headline', 'font-size: 26px;', 'font-weight: 600;', 'line-height: 1.15;', 'letter-spacing: -0.015em;');
     expect('.assumption-argument', 'color: var(--muted-side);');
     expect('.half-meta', 'font-size: 15px;', 'color: var(--muted-side);');
-    expect('.split-footer', 'flex-wrap: wrap;', 'gap: 24px 48px;', 'padding: 32px 40px 40px;', 'align-items: flex-end;');
-    expect('.footer-questions', 'flex: 1 1 380px;');
+    expect('.split-footer', 'padding: 32px 40px 24px;');
+    expect('.footer-questions', 'flex-direction: column;', 'gap: 8px;');
     expect('.footer-questions h2', 'font-size: 20px;', 'font-weight: 600;');
     expect('.footer-questions ol', 'padding-left: 22px;', 'gap: 4px;');
-    expect('.answer-form', 'flex: 1.4 1 420px;');
+    expect('.answer-form', 'flex-direction: column;', 'gap: 8px;', 'padding: 16px 40px 20px;');
+    expect('.answer-form > *', 'max-width: 60rem;');
     expect('.answer-form label', 'font-weight: 600;');
     expect('.answer-form input.answer-input', 'min-height: 52px;', 'padding: 0 18px;', 'border: 2px solid var(--ink);', 'border-radius: 26px;', 'background: var(--page);');
     expect('.send-button', 'min-height: 52px;', 'padding: 0 26px;', 'border-radius: 26px;', 'background: var(--ink);', 'color: var(--page);', 'font-weight: 600;');
@@ -127,25 +128,31 @@ describe('styles.css', () => {
       const found = [...CSS.matchAll(new RegExp(`(?:^|\\})\\s*${between.replace(/[.#]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'gm'))];
       for (const m of found) assert.doesNotMatch(m[1]!, /overflow|contain:/, `${between} must not clip or scroll`);
     }
-    const head = body('.half-top');
-    for (const declaration of ['position: sticky;', 'top: 0;', 'z-index: 1;', 'background: inherit;', 'gap: 32px;']) {
-      assert.ok(head.includes(declaration), `.half-top { ${declaration} }`);
+    // Pinned at the top: only the side's label row (label, Hide sources, give more room).
+    const head = body('.half-head');
+    for (const declaration of ['position: sticky;', 'top: 0;', 'z-index: 1;', 'background: inherit;', 'flex-wrap: wrap;']) {
+      assert.ok(head.includes(declaration), `.half-head { ${declaration} }`);
     }
-    // The stuck header gets room above and below without moving the unscrolled layout.
-    assert.ok(head.includes('margin: -16px 0 -12px;') && head.includes('padding: 16px 0 12px;'), '.half-top margins cancel its padding');
-    const footer = body('.split-footer');
-    for (const declaration of ['position: sticky;', 'bottom: 0;', 'z-index: 2;', 'background: var(--page);']) {
-      assert.ok(footer.includes(declaration), `.split-footer { ${declaration} }`);
+    // The stuck row gets room above and below without moving the unscrolled layout.
+    assert.ok(head.includes('margin: -12px 0;') && head.includes('padding: 12px 0;'), '.half-head margins cancel its padding');
+    // A long label is cut to one line, so the pinned row stays one line high.
+    assert.match(body('.half-head .half-title'), /min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;/);
+    assert.match(body('.half-actions'), /flex: none;/);
+    assert.doesNotMatch(CSS, /\.half-top|\.stance\s*\{[^}]*sticky/, 'the stance is not pinned');
+    // Pinned at the bottom: only the answer form, never taller than 45% of the window.
+    const form = body('.answer-form');
+    for (const declaration of ['position: sticky;', 'bottom: 0;', 'z-index: 2;', 'background: var(--page);', 'max-height: 45vh;', 'overflow-y: auto;']) {
+      assert.ok(form.includes(declaration), `.answer-form { ${declaration} }`);
     }
-    // Long questions scroll inside the footer instead of growing it over the halves.
-    assert.match(body('.footer-questions ol,\n.footer-questions .markdown'), /max-height: 30vh; overflow-y: auto;/);
+    assert.doesNotMatch(body('.split-footer'), /sticky/, 'the questions scroll with the page');
+    assert.doesNotMatch(CSS, /max-height: 30vh/);
     // A collapsed half is compact; the empty settings shell no longer pads the bottom of the window.
     assert.match(body('.half[data-collapsed="true"]'), /gap: 16px; padding-bottom: 24px;/);
     assert.match(body('.shell:not(:has(> :not([hidden])))'), /display: none;/);
-    // Narrow windows: the halves still stack and the sticky footer is shorter.
+    // The narrow padding applies to the pinned form.
     const narrow = /@media \(max-width: 760px\) \{([\s\S]*)\}\s*$/.exec(CSS);
     assert.ok(narrow, 'narrow-window rules are last');
-    assert.match(narrow[1]!.replace(/\s+/g, ' '), /\.split-footer \{ gap: 16px; padding-block: 20px 24px; \}/);
+    assert.match(narrow[1]!, /\.answer-form,[\s\S]*padding-inline: 20px;/);
   });
 
   it('animates the expand only when reduced motion is not asked for', () => {
