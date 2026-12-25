@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { COLOR_PAIRS, contrastRatio, CSS_VARIABLES, TOKENS, type TokenName } from '../src/renderer/design-tokens.ts';
 
-const CSS = readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8');
+// Windows checkouts may use CRLF; the rules are matched with \n.
+const CSS = readFileSync(new URL('../src/renderer/styles.css', import.meta.url), 'utf8').replace(/\r\n?/g, '\n');
 
 /** The declarations of the first `:root` rule. */
 function rootBlock(): string {
