@@ -126,7 +126,7 @@ try {
   # Temporary standard user, member of Users only.
   $password = ConvertTo-SecureString (New-RandomPassword) -AsPlainText -Force
   New-LocalUser -Name $UserName -Password $password -AccountNeverExpires -PasswordNeverExpires `
-    -Description 'Temporary Adversarial Wiki installer smoke-test user' | Out-Null
+    -Description 'Temporary Adversarial Wiki smoke-test user' | Out-Null
   $userCreated = $true
   Add-LocalGroupMember -Group 'Users' -Member $UserName
   # net.exe avoids Get-LocalGroupMember failures on unresolvable group members.

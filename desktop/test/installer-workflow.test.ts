@@ -74,6 +74,9 @@ describe('installer smoke scripts', () => {
     assert.match(outer, /ran with administrator rights/);
     assert.match(outer, /integrityLevel -ne 'medium'/);
     assert.match(outer, /Remove-LocalUser/);
+    // New-LocalUser rejects a description longer than 48 characters.
+    const description = outer.match(/-Description '([^']*)'/)?.[1];
+    assert.ok(description !== undefined && description.length <= 48, description);
     for (const phase of ['install', 'launch', 'helper', 'uninstall']) {
       assert.match(outer, new RegExp(`Invoke-Phase '${phase}'`), phase);
     }
