@@ -27,16 +27,18 @@ function recorder(reply: unknown) {
 describe('window.wiki API', () => {
   it('is a minimal, deeply frozen object', () => {
     const api = createRendererApi(recorder(null).invoke);
-    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings', 'topics', 'sources', 'compile']);
+    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings', 'topics', 'sources', 'compile', 'debates']);
     assert.deepEqual(Object.keys(api.app), ['getInfo', 'openLogs']);
     assert.deepEqual(Object.keys(api.shell), ['openExternal']);
     assert.deepEqual(Object.keys(api.settings), ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel']);
     assert.deepEqual(Object.keys(api.topics), ['list', 'get', 'create', 'readPage', 'lint']);
     assert.deepEqual(Object.keys(api.sources), ['add', 'choose', 'remove']);
     assert.deepEqual(Object.keys(api.compile), ['start', 'cancel', 'onEvent']);
+    assert.deepEqual(Object.keys(api.debates), ['list', 'get', 'start', 'answer', 'stop', 'onEvent']);
     assert.equal(
       Object.isFrozen(api) && Object.isFrozen(api.app) && Object.isFrozen(api.shell) && Object.isFrozen(api.settings) &&
-        Object.isFrozen(api.topics) && Object.isFrozen(api.sources) && Object.isFrozen(api.compile),
+        Object.isFrozen(api.topics) && Object.isFrozen(api.sources) && Object.isFrozen(api.compile) &&
+        Object.isFrozen(api.debates),
       true,
     );
   });
@@ -267,5 +269,64 @@ describe('window.wiki.sources and window.wiki.compile', () => {
     assert.equal(seen.length, 1);
     assert.equal(unsubscribed, 1);
     assert.throws(() => api.compile.onEvent('nope' as never), IpcValidationError);
+  });
+
+  it('debates: each method checks its arguments and reply and uses one channel', async () => {
+    const debate = {
+      debateId: 'q', topic: 'remote-work', question: 'Q?', status: 'open', created: '2026-04-08T12:00:00Z',
+      updated: '2026-04-08T12:00:00Z', maxRounds: 10, roundsRemaining: 10, nextRound: 2, proArgument: 'p',
+      conArgument: 'c', assumptions: 'a', latestQuestions: 'a', rounds: [], proArticles: [], conArticles: [],
+    };
+    const start = recorder({ ok: true, debate });
+    const api = createRendererApi(start.invoke);
+    const result = await api.debates.start(' remote-work', '  Q?  ');
+    assert.equal(result.ok && result.debate.debateId, 'q');
+    await assert.rejects(api.debates.start('remote-work', '  '), IpcValidationError);
+    await assert.rejects(api.debates.answer('remote-work', 'q', 'Stop'), IpcValidationError);
+    await assert.rejects(api.debates.answer('remote-work', '../q', 'yes'), IpcValidationError);
+    await api.debates.answer('remote-work', 'q', ' yes ');
+    assert.deepEqual(start.calls, [
+      { channel: IPC_CHANNELS.debatesStart, args: ['remote-work', 'Q?'] },
+      { channel: IPC_CHANNELS.debatesAnswer, args: ['remote-work', 'q', 'yes'] },
+    ]);
+
+    // A reply that does not match the contract never reaches the page.
+    const bad = recorder({ ok: true, debate: { ...debate, status: 'won' } });
+    await assert.rejects(createRendererApi(bad.invoke).debates.start('remote-work', 'Q?'), IpcValidationError);
+    const leaky = recorder({ ok: false, reason: 'error\u0000', message: 'x' });
+    await assert.rejects(createRendererApi(leaky.invoke).debates.start('remote-work', 'Q?'), IpcValidationError);
+
+    const list = recorder({ found: true, debates: [{ debateId: 'q', question: null, status: null, rounds: null, roundsRemaining: 0, created: null, updated: null, resumable: false }] });
+    assert.equal((await createRendererApi(list.invoke).debates.list('remote-work')).found, true);
+    assert.deepEqual(list.calls, [{ channel: IPC_CHANNELS.debatesList, args: ['remote-work'] }]);
+
+    const get = recorder({ found: true, debateId: 'q', resumable: true, debate, output: '# Question' });
+    await createRendererApi(get.invoke).debates.get('remote-work', 'q');
+    assert.deepEqual(get.calls, [{ channel: IPC_CHANNELS.debatesGet, args: ['remote-work', 'q'] }]);
+    const mismatch = recorder({ found: true, debateId: 'other', resumable: true, debate, output: '' });
+    await assert.rejects(createRendererApi(mismatch.invoke).debates.get('remote-work', 'other'), IpcValidationError);
+
+    const stop = recorder({ stopping: true });
+    assert.deepEqual(await createRendererApi(stop.invoke).debates.stop('remote-work'), { stopping: true });
+    assert.deepEqual(stop.calls, [{ channel: IPC_CHANNELS.debatesStop, args: ['remote-work'] }]);
+  });
+
+  it('debates.onEvent listens on its own channel and drops malformed events', () => {
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const api = createRendererApi(recorder(null).invoke, {
+      subscribe: (channel, handler) => {
+        handlers.set(channel, handler);
+        return () => {};
+      },
+    });
+    const seen: unknown[] = [];
+    api.debates.onEvent((event) => seen.push(event));
+    const handler = handlers.get(IPC_EVENT_CHANNELS.debateEvent)!;
+    assert.ok(handler);
+    handler({ topic: 't', kind: 'stage', name: 'argue_pro', message: '[Call 1/3] Pro side arguing...' });
+    handler({ topic: 't', kind: 'log', name: 'x', message: 'Debate saved to: C:\\Users\\owner' });
+    handler({ topic: 't', kind: 'stage', name: '<img src=x>' });
+    handler({ topic: '../t', kind: 'progress', name: 'debate', current: 1, total: 3 });
+    assert.deepEqual(seen, [{ topic: 't', kind: 'stage', name: 'argue_pro', message: '[Call 1/3] Pro side arguing...', current: null, total: null }]);
   });
 });

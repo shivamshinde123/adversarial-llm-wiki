@@ -1,7 +1,8 @@
 /**
  * The topic library: the sidebar of topics, the New topic dialog, the
  * Wiki tab (Pro and Con side by side, or as tabs), and switching between the
- * Wiki tab and the Sources and Compile tab (`compile-screen.ts`).
+ * Wiki tab, the Sources and Compile tab (`compile-screen.ts`) and the
+ * Debates tab (`debate-screen.ts`).
  *
  * Every value from the helper is written with `textContent` or as an
  * attribute set through the DOM API. The only markup that reaches the page
@@ -53,7 +54,9 @@ export interface LayoutStore {
   setItem(key: string, value: string): void;
 }
 
-export type TopicSection = 'wiki' | 'compile';
+export type TopicSection = 'wiki' | 'compile' | 'debates';
+
+const SECTIONS: readonly TopicSection[] = Object.freeze(['wiki', 'compile', 'debates']);
 
 export interface LibraryOptions {
   readonly document: Document;
@@ -139,8 +142,16 @@ export class Library {
       dialogMessage: byId<HTMLElement>(doc, 'new-topic-message'),
       dialogCreate: byId<HTMLButtonElement>(doc, 'new-topic-create'),
       dialogCancel: byId<HTMLButtonElement>(doc, 'new-topic-cancel'),
-      sectionTab: { wiki: byId<HTMLButtonElement>(doc, 'tab-wiki'), compile: byId<HTMLButtonElement>(doc, 'tab-compile') },
-      sectionPanel: { wiki: byId<HTMLElement>(doc, 'wiki-tab-panel'), compile: byId<HTMLElement>(doc, 'compile-tab-panel') },
+      sectionTab: {
+        wiki: byId<HTMLButtonElement>(doc, 'tab-wiki'),
+        compile: byId<HTMLButtonElement>(doc, 'tab-compile'),
+        debates: byId<HTMLButtonElement>(doc, 'tab-debates'),
+      },
+      sectionPanel: {
+        wiki: byId<HTMLElement>(doc, 'wiki-tab-panel'),
+        compile: byId<HTMLElement>(doc, 'compile-tab-panel'),
+        debates: byId<HTMLElement>(doc, 'debates-tab-panel'),
+      },
     };
     const stored = this.#storage?.getItem(LAYOUT_KEY);
     this.#layout = stored === 'split' || stored === 'tabs' ? stored : DEFAULT_LAYOUT;
@@ -531,14 +542,14 @@ export class Library {
     this.#applyLayout();
   }
 
-  /** Shows the Wiki tab or the Sources and Compile tab of the open topic. */
+  /** Shows the Wiki, the Sources and Compile, or the Debates tab of the open topic. */
   selectSection(section: TopicSection): void {
     this.#section = section;
     this.#applySection();
   }
 
   #applySection(): void {
-    for (const section of ['wiki', 'compile'] as const) {
+    for (const section of SECTIONS) {
       const active = section === this.#section;
       this.#ui.sectionTab[section].setAttribute('aria-selected', String(active));
       this.#ui.sectionTab[section].tabIndex = active ? 0 : -1;
@@ -630,16 +641,17 @@ export class Library {
     ui.refresh.addEventListener('click', () => void this.reload());
     ui.topicsRetry.addEventListener('click', () => void this.reload());
     ui.newTopic.addEventListener('click', () => this.openNewTopicDialog());
-    for (const section of ['wiki', 'compile'] as const) {
+    SECTIONS.forEach((section, index) => {
       const tab = ui.sectionTab[section];
       tab.addEventListener('click', () => this.selectSection(section));
       tab.addEventListener('keydown', (event) => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        const other: TopicSection = section === 'wiki' ? 'compile' : 'wiki';
+        const step = event.key === 'ArrowRight' ? 1 : SECTIONS.length - 1;
+        const other = SECTIONS[(index + step) % SECTIONS.length]!;
         this.selectSection(other);
         ui.sectionTab[other].focus();
       });
-    }
+    });
     ui.layoutSplit.addEventListener('click', () => this.setLayout('split'));
     ui.layoutTabs.addEventListener('click', () => this.setLayout('tabs'));
     for (const side of WIKI_SIDES) {

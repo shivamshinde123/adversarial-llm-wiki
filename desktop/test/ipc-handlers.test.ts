@@ -14,6 +14,7 @@ import {
 } from '../src/main/ipc.ts';
 import type { TopicsHandlers } from '../src/main/topics-service.ts';
 import type { CompileHandlers } from '../src/main/compile-service.ts';
+import type { DebateHandlers } from '../src/main/debate-service.ts';
 import type { TopicSummary } from '../src/shared/topics-contract.ts';
 
 const TRUSTED_ID = 7;
@@ -101,6 +102,41 @@ function fakeCompile(calls: Array<[string, unknown]>, fail = false): CompileHand
   };
 }
 
+const DEBATE = {
+  debateId: 'should-we-go-remote',
+  topic: 'remote-work',
+  question: 'Should we go remote?',
+  status: 'open' as const,
+  created: '2026-04-08T12:00:00Z',
+  updated: '2026-04-08T12:00:00Z',
+  maxRounds: 10,
+  roundsRemaining: 10,
+  nextRound: 2,
+  proArgument: 'p',
+  conArgument: 'c',
+  assumptions: 'a',
+  latestQuestions: 'q',
+  rounds: [],
+  proArticles: [],
+  conArticles: [],
+};
+
+/** Records every call; `fail` makes every method throw an error full of detail. */
+function fakeDebates(calls: Array<[string, unknown]>, fail = false): DebateHandlers {
+  const run = async <T>(name: string, arg: unknown, value: T): Promise<T> => {
+    calls.push([name, arg]);
+    if (fail) throw new Error("EPERM: operation not permitted, open 'C:\\Users\\owner\\topics\\remote-work\\debates\\x\\state.json'");
+    return value;
+  };
+  return {
+    list: (topic) => run('list', topic, { found: true as const, debates: [] }),
+    get: (topic, id) => run('get', [topic, id], { found: false as const, reason: 'debate_not_found' as const, message: 'gone' }),
+    start: (topic, question) => run('start', [topic, question], { ok: true as const, debate: DEBATE }),
+    answer: (topic, id, answer) => run('answer', [topic, id, answer], { ok: true as const, debate: DEBATE }),
+    stop: (topic) => run('stop', topic, { stopping: false }),
+  };
+}
+
 interface FrameSpec {
   readonly url: string;
   readonly origin: string;
@@ -119,6 +155,7 @@ function setup(options: { fail?: boolean } = {}) {
   const settingsCalls: Array<[string, unknown]> = [];
   const topicsCalls: Array<[string, unknown]> = [];
   const compileCalls: Array<[string, unknown]> = [];
+  const debateCalls: Array<[string, unknown]> = [];
   let logsOpened = 0;
   const handlers = createIpcHandlers({
     getAppInfo: () => APP_INFO,
@@ -134,12 +171,13 @@ function setup(options: { fail?: boolean } = {}) {
     settings: fakeSettings(settingsCalls, options.fail),
     topics: fakeTopics(topicsCalls, options.fail),
     compile: fakeCompile(compileCalls, options.fail),
+    debates: fakeDebates(debateCalls, options.fail),
     trustedWebContentsIds: new Set([TRUSTED_ID]),
     onRejected: (channel, reason) => rejected.push({ channel, reason }),
     onFailed: (channel, error) => failed.push({ channel, error }),
   });
   const call = (channel: IpcChannel, e: InvokeEventLike, ...args: unknown[]) => handlers.get(channel)!(e, ...args);
-  return { handlers, call, rejected, failed, opened, settingsCalls, topicsCalls, compileCalls, logsOpened: () => logsOpened };
+  return { handlers, call, rejected, failed, opened, settingsCalls, topicsCalls, compileCalls, debateCalls, logsOpened: () => logsOpened };
 }
 
 const isRejection = (error: unknown) =>
@@ -288,6 +326,11 @@ describe('settings IPC', () => {
       [IPC_CHANNELS.sourcesRemove, ['remote-work', 'con', 'notes.md']],
       [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'manual', proStance: null, conStance: null }]],
       [IPC_CHANNELS.compileCancel, ['remote-work']],
+      [IPC_CHANNELS.debatesList, ['remote-work']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', 'should-we-go-remote']],
+      [IPC_CHANNELS.debatesStart, ['remote-work', 'Should we go remote?']],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', 'should-we-go-remote', 'Yes.']],
+      [IPC_CHANNELS.debatesStop, ['remote-work']],
     ];
     for (const [channel, args] of calls) {
       await assert.rejects(call(channel, event(), ...args), (error: Error) => {
@@ -318,6 +361,7 @@ describe('settings IPC', () => {
       settings: fakeSettings([], true),
       topics: fakeTopics([], true),
       compile: fakeCompile([], true),
+      debates: fakeDebates([], true),
       trustedWebContentsIds: new Set([TRUSTED_ID]),
       onFailed: () => {
         throw new Error('logger broke');
@@ -438,5 +482,68 @@ describe('sources and compile IPC', () => {
     }
     assert.deepEqual(compileCalls, []);
     assert.equal(rejected.length, bad.length);
+  });
+});
+
+describe('debates IPC', () => {
+  it('passes checked arguments to the debate service', async () => {
+    const { call, debateCalls, rejected } = setup();
+    await call(IPC_CHANNELS.debatesList, event(), ' remote-work ');
+    await call(IPC_CHANNELS.debatesGet, event(), 'remote-work', 'should-we-go-remote-2');
+    await call(IPC_CHANNELS.debatesStart, event(), 'remote-work', '  Should we go remote?\n ');
+    await call(IPC_CHANNELS.debatesAnswer, event(), 'remote-work', 'should-we-go-remote', ' Mostly yes.\nBut not always. ');
+    await call(IPC_CHANNELS.debatesStop, event(), 'remote-work');
+    assert.deepEqual(debateCalls, [
+      ['list', 'remote-work'],
+      ['get', ['remote-work', 'should-we-go-remote-2']],
+      ['start', ['remote-work', 'Should we go remote?']],
+      ['answer', ['remote-work', 'should-we-go-remote', 'Mostly yes.\nBut not always.']],
+      ['stop', 'remote-work'],
+    ]);
+    assert.equal(rejected.length, 0);
+  });
+
+  it('refuses malformed debate requests before the service sees them', async () => {
+    const { call, rejected, debateCalls } = setup();
+    const bad: Array<[IpcChannel, unknown[]]> = [
+      [IPC_CHANNELS.debatesList, []],
+      [IPC_CHANNELS.debatesList, ['../x']],
+      [IPC_CHANNELS.debatesGet, ['remote-work']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', '../state']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', '..']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', 'a\\b']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', 'C:x']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', ' padded ']],
+      [IPC_CHANNELS.debatesGet, ['remote-work', 'x'.repeat(256)]],
+      [IPC_CHANNELS.debatesGet, ['remote-work', 42]],
+      [IPC_CHANNELS.debatesStart, ['remote-work']],
+      [IPC_CHANNELS.debatesStart, ['remote-work', '   ']],
+      [IPC_CHANNELS.debatesStart, ['remote-work', 'x'.repeat(4001)]],
+      [IPC_CHANNELS.debatesStart, ['remote-work', 'bell\u0007']],
+      [IPC_CHANNELS.debatesStart, ['remote-work', { question: 'q' }]],
+      [IPC_CHANNELS.debatesStart, ['CON', 'q']],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', 'd']],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', 'd', '']],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', 'd', ' STOP ']],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', 'd', 'exit']],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', 'd', 'x'.repeat(20_001)]],
+      [IPC_CHANNELS.debatesAnswer, ['remote-work', '../d', 'yes']],
+      [IPC_CHANNELS.debatesStop, []],
+      [IPC_CHANNELS.debatesStop, ['a/b']],
+    ];
+    for (const [channel, args] of bad) {
+      await assert.rejects(call(channel, event(), ...args), isRejection, `${channel} ${JSON.stringify(args).slice(0, 80)}`);
+    }
+    assert.deepEqual(debateCalls, []);
+    assert.equal(rejected.length, bad.length);
+  });
+
+  it('refuses debate requests from an untrusted sender', async () => {
+    const { call, debateCalls } = setup();
+    const untrusted = event({ frame: { url: 'https://evil.example/', origin: 'https://evil.example' } });
+    await assert.rejects(call(IPC_CHANNELS.debatesStart, untrusted, 'remote-work', 'q'), isRejection);
+    await assert.rejects(call(IPC_CHANNELS.debatesList, event({ id: 99 }), 'remote-work'), isRejection);
+    await assert.rejects(call(IPC_CHANNELS.debatesGet, event({ subFrame: true }), 'remote-work', 'd'), isRejection);
+    assert.deepEqual(debateCalls, []);
   });
 });

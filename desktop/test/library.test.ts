@@ -310,6 +310,18 @@ describe('topic library (renderer, jsdom)', () => {
     assert.equal($('#tab-wiki')!.tabIndex, -1);
     // null while the topic loads, then the topic.
     assert.deepEqual(shown, [null, 'remote-work']);
+    click($('#tab-debates'));
+    assert.equal(library.section, 'debates');
+    assert.equal($('#debates-tab-panel')!.hidden, false);
+    assert.equal($('#compile-tab-panel')!.hidden, true);
+    // Arrow keys move through the three tabs and wrap around.
+    const key = (target: Element, k: string) => target.dispatchEvent(new (target.ownerDocument.defaultView!.KeyboardEvent)('keydown', { key: k, bubbles: true }));
+    key($('#tab-debates')!, 'ArrowRight');
+    assert.equal(library.section, 'wiki');
+    key($('#tab-wiki')!, 'ArrowLeft');
+    assert.equal(library.section, 'debates');
+    key($('#tab-debates')!, 'ArrowLeft');
+    assert.equal(library.section, 'compile');
 
     // Refreshing after a source change reloads only the topic's details, not its pages.
     const before = calls.filter(([channel]) => channel === IPC_CHANNELS.topicsReadPage).length;

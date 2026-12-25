@@ -78,6 +78,33 @@ function fakeInvoke(external: string[]) {
       }
       case IPC_CHANNELS.topicsLint:
         return { found: true, passed: true, pro: { passed: true, issues: 0 }, con: { passed: true, issues: 0 } };
+      case IPC_CHANNELS.debatesList:
+        return {
+          found: true,
+          debates: [
+            { debateId: 'hostile', question: '<img src=x onerror="window.__pwned=1">', status: 'open', rounds: 0, roundsRemaining: 10, created: '2026-04-08T12:00:00Z', updated: '2026-04-09T12:00:00Z', resumable: true },
+            // The fixture's own debate, written by an older CLI without state.json.
+            { debateId: 'should-we-go-remote', question: null, status: null, rounds: null, roundsRemaining: 0, created: null, updated: null, resumable: false },
+          ],
+        };
+      case IPC_CHANNELS.debatesGet: {
+        const [topic, id] = args as [string, string];
+        const output = readFileSync(path.join(TOPICS, topic, 'debates', 'should-we-go-remote', 'output.md'), 'utf8');
+        if (id !== 'hostile') return { found: true, debateId: id, resumable: false, debate: null, output };
+        const hostile = '<script>window.__pwned=1</script> <img src=x onerror="window.__pwned=1"> [x](javascript:window.__pwned=1) [w](https://example.org/d)';
+        return {
+          found: true,
+          debateId: 'hostile',
+          resumable: true,
+          output: hostile,
+          debate: {
+            debateId: 'hostile', topic, question: '<b>Go remote?</b>', status: 'open', created: '2026-04-08T12:00:00Z', updated: '2026-04-09T12:00:00Z',
+            maxRounds: 10, roundsRemaining: 10, nextRound: 2, proArgument: `Output rises, see [[productivity-gains]]. ${hostile}`,
+            conArgument: `Mentoring suffers, see [[mentoring-gaps]]. ${hostile}`, assumptions: `### Wiki A assumes:\n${hostile}\n\n## Before You Decide, Answer These\n1. a?\n2. b?\n3. c?`,
+            latestQuestions: '1. a?\n2. b?\n3. c?', rounds: [], proArticles: ['productivity-gains'], conArticles: ['mentoring-gaps'],
+          },
+        };
+      }
       case IPC_CHANNELS.shellOpenExternal:
         external.push(String(args[0]));
         return { opened: false };
@@ -134,6 +161,35 @@ describe('renderer bundle boots in a page', () => {
     assert.match(doc.getElementById('compile-blocked')!.textContent ?? '', /No API key is set/);
     click(doc.getElementById('tab-wiki'));
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
+
+    // The Debates tab lists past debates; with no key, asking is off and says why.
+    click(doc.getElementById('tab-debates'));
+    await settle();
+    assert.equal(doc.getElementById('debates-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
+    assert.equal((doc.getElementById('debate-ask') as HTMLButtonElement).disabled, true);
+    assert.match(doc.getElementById('debate-blocked')!.textContent ?? '', /No API key is set/);
+    const items = [...doc.querySelectorAll('#debate-list .debate-item')];
+    assert.equal(items.length, 2);
+    assert.equal(items[0]!.querySelector('.debate-item-question')!.textContent, '<img src=x onerror="window.__pwned=1">');
+    click(items[1]!);
+    await settle();
+    assert.match(doc.getElementById('debate-result')!.textContent ?? '', /older version/);
+    click(items[0]!);
+    await settle();
+    const panel = doc.getElementById('debates-tab-panel')!;
+    assert.equal(doc.getElementById('debate-title')!.textContent, '<b>Go remote?</b>');
+    assert.equal(panel.querySelectorAll('script, img, iframe').length, 0);
+    for (const anchor of panel.querySelectorAll('a:not([data-wiki-page])')) click(anchor);
+    assert.deepEqual([...new Set(external)], ['https://example.org/w', 'https://example.org/d'], 'only http(s) links reached main');
+    assert.equal(win['__pwned'], undefined);
+    assert.equal(win.location.href, 'app://wiki/index.html');
+    // A citation in the Con argument opens that article in the Wiki tab.
+    click(doc.querySelector('#debate-con a[data-wiki-page="mentoring-gaps.md"]'));
+    await settle();
+    assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('debates-tab-panel')!.hidden, true);
+    assert.equal(doc.querySelector('#wiki-content-con h1')?.textContent, 'Mentoring Gaps');
     assert.deepEqual(errors, []);
   });
 });

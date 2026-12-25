@@ -25,6 +25,21 @@ import {
   type RemoveSourceResult,
 } from './compile-contract.ts';
 import {
+  parseAnswer,
+  parseDebateEvent,
+  parseDebateGetResult,
+  parseDebateId,
+  parseDebateListResult,
+  parseDebateResult,
+  parseQuestion,
+  parseStopDebateResult,
+  type DebateEvent,
+  type DebateGetResult,
+  type DebateListResult,
+  type DebateResult,
+  type StopDebateResult,
+} from './debate-contract.ts';
+import {
   IPC_CHANNELS,
   IPC_EVENT_CHANNELS,
   IpcValidationError,
@@ -130,6 +145,20 @@ export interface WikiApi {
     /** Calls `listener` with each step of every running compile; returns a function that unsubscribes. */
     readonly onEvent: (listener: (event: CompileEvent) => void) => () => void;
   };
+  readonly debates: {
+    /** Past debates of a topic, newest first. */
+    readonly list: (topic: string) => Promise<DebateListResult>;
+    /** One saved debate and its `output.md`. All text in it is untrusted: render it only through the sanitizer. */
+    readonly get: (topic: string, debateId: string) => Promise<DebateGetResult>;
+    /** Runs the three-call debate; asking the same question again starts a new debate, never overwriting one. */
+    readonly start: (topic: string, question: string) => Promise<DebateResult>;
+    /** Runs one clarifying round of a saved debate, also one saved before a restart. */
+    readonly answer: (topic: string, debateId: string, answer: string) => Promise<DebateResult>;
+    /** Stops the running debate step of a topic; nothing is saved for that step. */
+    readonly stop: (topic: string) => Promise<StopDebateResult>;
+    /** Calls `listener` with each step of every running debate; returns a function that unsubscribes. */
+    readonly onEvent: (listener: (event: DebateEvent) => void) => () => void;
+  };
 }
 
 export type Invoke = (channel: IpcChannel, ...args: unknown[]) => Promise<unknown>;
@@ -183,31 +212,34 @@ export function createRendererApi(invoke: Invoke, bridge: PreloadBridge = {}): W
     return Object.freeze({ found: true, added: result.added, rejected: Object.freeze([...rejected, ...result.rejected]) });
   };
 
-  const onEvent = (listener: (event: CompileEvent) => void): (() => void) => {
-    if (typeof listener !== 'function') throw new IpcValidationError('Expected a listener function');
-    const subscribe = bridge.subscribe;
-    if (subscribe === undefined) return () => {};
-    let active = true;
-    const unsubscribe = subscribe(IPC_EVENT_CHANNELS.compileEvent, (payload) => {
-      if (!active) return;
-      let event: CompileEvent;
-      try {
-        event = parseCompileEvent(payload);
-      } catch {
-        return; // A malformed event is dropped, never passed on.
-      }
-      try {
-        listener(event);
-      } catch {
-        // A failing listener must not break the others.
-      }
-    });
-    return () => {
-      if (!active) return;
-      active = false;
-      unsubscribe();
+  /** Subscribes to one event channel; every payload is checked by `parse` before `listener` sees it. */
+  const listen =
+    <T>(channel: IpcEventChannel, parse: (payload: unknown) => T) =>
+    (listener: (event: T) => void): (() => void) => {
+      if (typeof listener !== 'function') throw new IpcValidationError('Expected a listener function');
+      const subscribe = bridge.subscribe;
+      if (subscribe === undefined) return () => {};
+      let active = true;
+      const unsubscribe = subscribe(channel, (payload) => {
+        if (!active) return;
+        let event: T;
+        try {
+          event = parse(payload);
+        } catch {
+          return; // A malformed event is dropped, never passed on.
+        }
+        try {
+          listener(event);
+        } catch {
+          // A failing listener must not break the others.
+        }
+      });
+      return () => {
+        if (!active) return;
+        active = false;
+        unsubscribe();
+      };
     };
-  };
 
   return Object.freeze({
     app: Object.freeze({
@@ -286,7 +318,22 @@ export function createRendererApi(invoke: Invoke, bridge: PreloadBridge = {}): W
       },
       cancel: async (topic: string): Promise<CancelCompileResult> =>
         parseCancelCompileResult(await invoke(IPC_CHANNELS.compileCancel, parseTopicNameArg(topic))),
-      onEvent,
+      onEvent: listen(IPC_EVENT_CHANNELS.compileEvent, parseCompileEvent),
+    }),
+    debates: Object.freeze({
+      list: async (topic: string): Promise<DebateListResult> =>
+        parseDebateListResult(await invoke(IPC_CHANNELS.debatesList, parseTopicNameArg(topic))),
+      get: async (topic: string, debateId: string): Promise<DebateGetResult> =>
+        parseDebateGetResult(await invoke(IPC_CHANNELS.debatesGet, parseTopicNameArg(topic), parseDebateId(debateId))),
+      start: async (topic: string, question: string): Promise<DebateResult> =>
+        parseDebateResult(await invoke(IPC_CHANNELS.debatesStart, parseTopicNameArg(topic), parseQuestion(question))),
+      answer: async (topic: string, debateId: string, answer: string): Promise<DebateResult> =>
+        parseDebateResult(
+          await invoke(IPC_CHANNELS.debatesAnswer, parseTopicNameArg(topic), parseDebateId(debateId), parseAnswer(answer)),
+        ),
+      stop: async (topic: string): Promise<StopDebateResult> =>
+        parseStopDebateResult(await invoke(IPC_CHANNELS.debatesStop, parseTopicNameArg(topic))),
+      onEvent: listen(IPC_EVENT_CHANNELS.debateEvent, parseDebateEvent),
     }),
   });
 }

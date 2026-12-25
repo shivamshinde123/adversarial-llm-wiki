@@ -282,3 +282,16 @@ describe('link clicks', () => {
     assert.deepEqual(calls, []);
   });
 });
+
+describe('renderBody (debate text)', () => {
+  it('keeps a leading --- block as visible text and sanitizes like render', () => {
+    const { renderer, out } = setup();
+    const markdown = '---\nsources:\n  - javascript:alert(1)\n---\n\nPro argues from [[mentoring-gaps]].\n\n<script>alert(1)</script> [x](javascript:alert(1))';
+    out.replaceChildren(renderer.renderBody(markdown, ['mentoring-gaps.md']));
+    assert.match(out.textContent ?? '', /sources:/);
+    assert.match(out.textContent ?? '', /<script>alert\(1\)<\/script>/);
+    assert.equal(out.querySelectorAll('script').length, 0);
+    assert.equal(out.querySelector('a.wiki-link')?.getAttribute('data-wiki-page'), 'mentoring-gaps.md');
+    for (const anchor of out.querySelectorAll('a')) assert.ok(['#', null].includes(anchor.getAttribute('href')) || /^https?:/.test(anchor.getAttribute('href')!));
+  });
+});

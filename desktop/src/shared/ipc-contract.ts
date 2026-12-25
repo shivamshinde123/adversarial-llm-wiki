@@ -6,7 +6,7 @@
  */
 
 /** Bumped whenever a channel, argument or result shape changes. */
-export const IPC_CONTRACT_VERSION = 4;
+export const IPC_CONTRACT_VERSION = 5;
 
 export const IPC_CHANNELS = Object.freeze({
   appGetInfo: 'app:get-info',
@@ -28,6 +28,11 @@ export const IPC_CHANNELS = Object.freeze({
   sourcesRemove: 'sources:remove',
   compileStart: 'compile:start',
   compileCancel: 'compile:cancel',
+  debatesList: 'debates:list',
+  debatesGet: 'debates:get',
+  debatesStart: 'debates:start',
+  debatesAnswer: 'debates:answer',
+  debatesStop: 'debates:stop',
 } as const);
 
 /**
@@ -37,6 +42,7 @@ export const IPC_CHANNELS = Object.freeze({
  */
 export const IPC_EVENT_CHANNELS = Object.freeze({
   compileEvent: 'compile:event',
+  debateEvent: 'debates:event',
 } as const);
 
 export type IpcEventChannel = (typeof IPC_EVENT_CHANNELS)[keyof typeof IPC_EVENT_CHANNELS];
