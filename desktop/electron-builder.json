@@ -22,6 +22,7 @@
   },
   "win": {
     "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "icon": "assets/icon/icon.ico",
     "requestedExecutionLevel": "asInvoker",
     "signAndEditExecutable": true,
     "artifactName": "adversarial-wiki-${version}-win-${arch}-setup.${ext}"
@@ -31,6 +32,9 @@
     "perMachine": false,
     "allowElevation": false,
     "runAfterFinish": false,
+    "installerIcon": "assets/icon/icon.ico",
+    "uninstallerIcon": "assets/icon/icon.ico",
+    "installerHeaderIcon": "assets/icon/icon.ico",
     "createDesktopShortcut": false,
     "createStartMenuShortcut": true,
     "deleteAppDataOnUninstall": false,

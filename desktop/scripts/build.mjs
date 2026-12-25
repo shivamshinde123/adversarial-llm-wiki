@@ -78,6 +78,11 @@ await mkdir(path.join(dist, 'renderer'), { recursive: true });
 for (const file of ['index.html', 'styles.css']) {
   await copyFile(path.join(src, 'renderer', file), path.join(dist, 'renderer', file));
 }
+// The window icon (src/main/app-icon.ts); generated from assets/icon/icon.svg by `npm run icons`.
+await mkdir(path.join(dist, 'icons'), { recursive: true });
+await copyFile(path.join(root, 'assets', 'icon', 'icon.ico'), path.join(dist, 'icons', 'icon.ico'));
+await copyFile(path.join(root, 'assets', 'icon', 'png', 'icon-256.png'), path.join(dist, 'icons', 'icon-256.png'));
+
 await writeFile(
   path.join(dist, 'renderer', 'THIRD_PARTY_NOTICES.txt'),
   `Third-party software bundled into renderer.js\n\n${notices.join('\n')}`,
