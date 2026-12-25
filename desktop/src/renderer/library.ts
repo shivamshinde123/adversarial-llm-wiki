@@ -1,9 +1,15 @@
 /**
- * The topic library: the sidebar of topics, the New topic dialog, the
- * Wiki tab (Pro and Con side by side, or as tabs), and switching between the
- * Both sides tab (`split-view.ts`, shown first), the Wiki tab, the Sources
- * and Compile tab (`compile-screen.ts`), the Debates tab
- * (`debate-screen.ts`) and the Health tab (`health-screen.ts`).
+ * The topic library and the screens of a topic.
+ *
+ * With no topic open, the start screen shows: "What are you deciding?" as
+ * a huge heading, a form that creates a topic (by web research or from the
+ * owner's own files, with optional side descriptions for web research), and
+ * the list of topics with each one's state in plain words. Opening a topic
+ * shows its Both sides view (`split-view.ts`); from there plain text
+ * buttons open the topic's other screens, each with a Back button: Both
+ * wikis (here: Side A and Side B side by side, or one at a time), Sources
+ * and building (`compile-screen.ts`), Past debates (`debate-screen.ts`) and
+ * Check for issues (`health-screen.ts`).
  *
  * Every value from the helper is written with `textContent` or as an
  * attribute set through the DOM API. The only markup that reaches the page
@@ -11,6 +17,7 @@
  * returns. The document is passed in, so tests drive this module under
  * jsdom with a fake `window.wiki`.
  */
+import { MAX_STANCE_LENGTH } from '../shared/compile-contract.ts';
 import { parseExternalUrl } from '../shared/ipc-contract.ts';
 import type { WikiApi } from '../shared/renderer-api.ts';
 import {
@@ -22,6 +29,7 @@ import {
   type TopicSummary,
   type WikiSide,
 } from '../shared/topics-contract.ts';
+import { formatDate } from './split-data.ts';
 import type { WikiRenderer } from './wiki-markdown.ts';
 
 export type WikiLayout = 'split' | 'tabs';
@@ -30,23 +38,40 @@ export type WikiLayout = 'split' | 'tabs';
 export const DEFAULT_LAYOUT: WikiLayout = 'split';
 const LAYOUT_KEY = 'wiki-layout';
 
-const SIDE_LABEL: Readonly<Record<WikiSide, string>> = { pro: 'Pro', con: 'Con' };
-const MODE_LABEL: Readonly<Record<TopicMode, string>> = { manual: 'Manual', auto: 'Auto' };
+const LETTER: Readonly<Record<WikiSide, string>> = { pro: 'A', con: 'B' };
+
+/** Where a topic's arguments come from, in plain words. */
+export const MODE_LABEL: Readonly<Record<TopicMode, string>> = { manual: 'From your files', auto: 'From the web' };
 
 export const LIBRARY_MESSAGES = Object.freeze({
-  loadingTopics: 'Loading topics…',
-  topicsFailed: 'The topics could not be loaded. The background helper may still be starting.',
+  loadingTopics: 'Loading your topics…',
+  topicsFailed: 'Your topics could not be loaded. The background helper may still be starting.',
   noTopics:
-    'No topics yet. Create one with “+ New topic”, or point Settings at a workspace whose topics folder already has some.',
-  chooseTopic: 'Choose a topic to read its wikis.',
+    'No topics yet. Name a decision above to start one, or choose a folder in Settings whose topics folder already has some.',
   loadingTopic: 'Opening the topic…',
   topicFailed: 'This topic could not be opened.',
   topicGone: 'This topic no longer exists. It may have been renamed or deleted outside the app.',
-  notCompiled: (side: WikiSide) => `The ${SIDE_LABEL[side]} wiki has not been compiled yet.`,
+  notCompiled: (side: WikiSide) => `Side ${LETTER[side]} has no wiki yet. Build it from Sources and building.`,
   loadingPage: 'Loading…',
   pageFailed: 'This page could not be loaded.',
   pageGone: 'This page does not exist in this wiki.',
   createFailed: 'The topic could not be created. Open the logs from Settings for details.',
+  sideTooLong: `A side description is at most ${MAX_STANCE_LENGTH.toLocaleString('en-US')} characters.`,
+  sideControl: 'Remove the control characters from the side description and try again.',
+  startAuto: 'Start research',
+  startManual: 'Create and add files',
+  explainAuto:
+    'The app searches the web for each side and builds two wikis from what it reads. Leave the sides empty to argue for and against the name.',
+  explainManual: 'You add files for each side next, then build the two wikis from them.',
+  notBuilt: 'Not built yet',
+  building: 'Building now',
+  sideMissing: (side: WikiSide) => `Side ${LETTER[side]} not built yet`,
+  built: (date: string) => `Built ${formatDate(date)}`,
+  debates: (count: number) => `${count} debate${count === 1 ? '' : 's'}`,
+  checking: 'Checking for issues…',
+  checkFailed: 'Could not be checked',
+  checkPassed: 'No issues found',
+  checkFailedIssues: (count: number) => `${count} issue${count === 1 ? '' : 's'} to check`,
 });
 
 /** Storage for the layout choice; `localStorage` in the app. */
@@ -59,15 +84,26 @@ export type TopicSection = 'overview' | 'wiki' | 'compile' | 'debates' | 'health
 
 const SECTIONS: readonly TopicSection[] = Object.freeze(['overview', 'wiki', 'compile', 'debates', 'health']);
 
+/** What the start form asked for, after the topic was created. */
+export interface CreatedTopic {
+  readonly name: string;
+  readonly mode: TopicMode;
+  /** The side descriptions for web research; null when left empty, always null for own files. */
+  readonly proStance: string | null;
+  readonly conStance: string | null;
+}
+
 export interface LibraryOptions {
   readonly document: Document;
   readonly api: WikiApi;
   readonly renderer: WikiRenderer;
   readonly storage?: LayoutStore | null;
-  /** Called with each topic the view shows (null when none), so the Sources and Compile tab can follow it. */
+  /** Called with each topic the view shows (null when none), so the other screens can follow it. */
   readonly onTopicShown?: (topic: TopicDetail | null) => void;
-  /** Called when the owner switches tabs, so the Health tab knows when it is open. */
+  /** Called when another screen of the topic is shown, so Check for issues knows when it is open. */
   readonly onSectionShown?: (section: TopicSection) => void;
+  /** Called after the start form created a topic and the topic is open. */
+  readonly onCreated?: (created: CreatedTopic) => void | Promise<void>;
 }
 
 interface PaneState {
@@ -83,6 +119,15 @@ function byId<T extends Element>(doc: Document, id: string): T {
   return found as unknown as T;
 }
 
+/** A side description as the compile contract takes it: trimmed, null when empty. */
+function sideDescription(value: string): { ok: true; value: string | null } | { ok: false; message: string } {
+  const trimmed = value.trim();
+  if (trimmed === '') return { ok: true, value: null };
+  if ([...trimmed].length > MAX_STANCE_LENGTH) return { ok: false, message: LIBRARY_MESSAGES.sideTooLong };
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(trimmed)) return { ok: false, message: LIBRARY_MESSAGES.sideControl };
+  return { ok: true, value: trimmed };
+}
+
 export class Library {
   readonly #doc: Document;
   readonly #api: WikiApi;
@@ -96,11 +141,14 @@ export class Library {
   #detail: TopicDetail | null = null;
   #listRequest = 0;
   #topicRequest = 0;
+  /** The open of the selected topic that the last reload started. */
+  #opening: Promise<void> = Promise.resolve();
   #layout: WikiLayout;
   #activeTab: WikiSide = 'pro';
   #section: TopicSection = 'overview';
   readonly #onTopicShown: (topic: TopicDetail | null) => void;
   readonly #onSectionShown: (section: TopicSection) => void;
+  readonly #onCreated: (created: CreatedTopic) => void | Promise<void>;
   readonly #panes: Record<WikiSide, PaneState> = {
     pro: { request: 0, page: null, logLoaded: false },
     con: { request: 0, page: null, logLoaded: false },
@@ -113,6 +161,7 @@ export class Library {
     this.#storage = options.storage ?? null;
     this.#onTopicShown = options.onTopicShown ?? (() => {});
     this.#onSectionShown = options.onSectionShown ?? (() => {});
+    this.#onCreated = options.onCreated ?? (() => {});
     const doc = this.#doc;
     const pane = (side: WikiSide) => ({
       root: byId<HTMLElement>(doc, `wiki-pane-${side}`),
@@ -126,34 +175,39 @@ export class Library {
       tab: byId<HTMLButtonElement>(doc, `wiki-tab-${side}`),
     });
     this.#ui = {
+      start: byId<HTMLElement>(doc, 'start-view'),
+      startTitle: byId<HTMLElement>(doc, 'start-title'),
+      topicView: byId<HTMLElement>(doc, 'topic-view'),
       topicsStatus: byId<HTMLElement>(doc, 'topics-status'),
       topicsRetry: byId<HTMLButtonElement>(doc, 'topics-retry'),
       topicList: byId<HTMLElement>(doc, 'topic-list'),
       refresh: byId<HTMLButtonElement>(doc, 'topics-refresh'),
-      newTopic: byId<HTMLButtonElement>(doc, 'new-topic'),
       topicEmpty: byId<HTMLElement>(doc, 'topic-empty'),
       topicDetail: byId<HTMLElement>(doc, 'topic-detail'),
       topicTitle: byId<HTMLElement>(doc, 'topic-title'),
       topicMode: byId<HTMLElement>(doc, 'topic-mode'),
       topicCompiled: byId<HTMLElement>(doc, 'topic-compiled'),
+      topicBack: byId<HTMLButtonElement>(doc, 'topic-back'),
+      topicNav: byId<HTMLElement>(doc, 'topic-nav'),
       layoutSplit: byId<HTMLButtonElement>(doc, 'layout-split'),
       layoutTabs: byId<HTMLButtonElement>(doc, 'layout-tabs'),
       sideTabs: byId<HTMLElement>(doc, 'wiki-side-tabs'),
       panes: byId<HTMLElement>(doc, 'wiki-panes'),
       pane: { pro: pane('pro'), con: pane('con') },
-      dialog: byId<HTMLDialogElement>(doc, 'new-topic-dialog'),
-      dialogForm: byId<HTMLFormElement>(doc, 'new-topic-form'),
-      dialogName: byId<HTMLInputElement>(doc, 'new-topic-name'),
-      dialogMessage: byId<HTMLElement>(doc, 'new-topic-message'),
-      dialogCreate: byId<HTMLButtonElement>(doc, 'new-topic-create'),
-      dialogCancel: byId<HTMLButtonElement>(doc, 'new-topic-cancel'),
-      sectionTab: {
-        overview: byId<HTMLButtonElement>(doc, 'tab-overview'),
-        wiki: byId<HTMLButtonElement>(doc, 'tab-wiki'),
-        compile: byId<HTMLButtonElement>(doc, 'tab-compile'),
-        debates: byId<HTMLButtonElement>(doc, 'tab-debates'),
-        health: byId<HTMLButtonElement>(doc, 'tab-health'),
-      },
+      form: byId<HTMLFormElement>(doc, 'new-topic-form'),
+      name: byId<HTMLInputElement>(doc, 'new-topic-name'),
+      message: byId<HTMLElement>(doc, 'new-topic-message'),
+      sides: byId<HTMLElement>(doc, 'new-topic-sides'),
+      sideInput: { pro: byId<HTMLInputElement>(doc, 'new-side-pro'), con: byId<HTMLInputElement>(doc, 'new-side-con') },
+      explain: byId<HTMLElement>(doc, 'new-topic-explain'),
+      create: byId<HTMLButtonElement>(doc, 'new-topic-create'),
+      /** The button that opens each screen, from the Both sides view. */
+      go: {
+        wiki: byId<HTMLButtonElement>(doc, 'go-wiki'),
+        compile: byId<HTMLButtonElement>(doc, 'go-compile'),
+        debates: byId<HTMLButtonElement>(doc, 'go-debates'),
+        health: byId<HTMLButtonElement>(doc, 'go-health'),
+      } as Readonly<Record<Exclude<TopicSection, 'overview'>, HTMLButtonElement>>,
       sectionPanel: {
         overview: byId<HTMLElement>(doc, 'overview-tab-panel'),
         wiki: byId<HTMLElement>(doc, 'wiki-tab-panel'),
@@ -161,12 +215,20 @@ export class Library {
         debates: byId<HTMLElement>(doc, 'debates-tab-panel'),
         health: byId<HTMLElement>(doc, 'health-tab-panel'),
       },
+      sectionTitle: {
+        overview: byId<HTMLElement>(doc, 'split-question'),
+        wiki: byId<HTMLElement>(doc, 'wiki-title'),
+        compile: byId<HTMLElement>(doc, 'compile-title'),
+        debates: byId<HTMLElement>(doc, 'debates-title'),
+        health: byId<HTMLElement>(doc, 'health-title'),
+      },
     };
     const stored = this.#storage?.getItem(LAYOUT_KEY);
     this.#layout = stored === 'split' || stored === 'tabs' ? stored : DEFAULT_LAYOUT;
     this.#wire();
     this.#applyLayout();
     this.#applySection();
+    this.#renderStartMode();
   }
 
   get section(): TopicSection {
@@ -179,6 +241,11 @@ export class Library {
 
   get selectedTopic(): string | null {
     return this.#selected;
+  }
+
+  /** Whether a topic (or its loading or error message) shows, rather than the start screen. */
+  get showingTopic(): boolean {
+    return !this.#ui.topicView.hidden;
   }
 
   /** The page each side shows, for tests and diagnostics. */
@@ -206,34 +273,33 @@ export class Library {
       return;
     }
     if (request !== this.#listRequest) return;
-    this.#topics = topics;
+    this.#topics = recentFirst(topics);
     this.#lint = new Map();
     this.#say(ui.topicsStatus, topics.length === 0 ? LIBRARY_MESSAGES.noTopics : '');
     this.#renderList();
     const selected = this.#selected;
     if (selected !== null && topics.some((t) => t.name === selected)) {
-      void this.openTopic(selected);
+      this.#opening = this.openTopic(selected);
     } else if (selected !== null) {
-      this.#selected = null;
-      this.#showTopicMessage(LIBRARY_MESSAGES.chooseTopic);
+      this.showStart();
     }
     void this.#checkLint(request);
   }
 
-  /** Shows a check the Health tab ran on a topic's sidebar dot, so the two agree. */
+  /** Shows a check the Check for issues screen ran in the topic's list entry, so the two agree. */
   setLintStatus(name: string, status: LintStatus | 'error'): void {
     if (!this.#topics.some((t) => t.name === name)) return;
     this.#lint.set(name, status);
-    this.#renderLintDot(name);
+    this.#renderState(name);
   }
 
-  /** Runs lint for each compiled topic, one at a time, and updates its dot. */
+  /** Runs the offline checks for each built topic, one at a time, and updates its entry. */
   async #checkLint(request: number): Promise<void> {
     for (const topic of this.#topics) {
       if (request !== this.#listRequest) return;
       if (!topic.compiled.pro && !topic.compiled.con) continue;
       this.#lint.set(topic.name, 'checking');
-      this.#renderLintDot(topic.name);
+      this.#renderState(topic.name);
       let status: LintStatus | 'error';
       try {
         status = await this.#api.topics.lint(topic.name);
@@ -242,7 +308,7 @@ export class Library {
       }
       if (request !== this.#listRequest) return;
       this.#lint.set(topic.name, status);
-      this.#renderLintDot(topic.name);
+      this.#renderState(topic.name);
     }
   }
 
@@ -260,55 +326,53 @@ export class Library {
       name.className = 'topic-name';
       name.textContent = topic.name;
 
-      const meta = doc.createElement('span');
-      meta.className = 'topic-meta';
-      meta.append(this.#modeBadge(topic.mode));
-      const compiled = doc.createElement('span');
-      compiled.className = 'topic-compiled';
-      compiled.textContent = compiledLabel(topic.lastCompiled);
-      if (topic.lastCompiled !== null) compiled.title = `Last compiled ${topic.lastCompiled} (UTC)`;
-      meta.append(compiled);
+      const state = doc.createElement('span');
+      state.className = 'topic-state';
 
-      const dot = doc.createElement('span');
-      dot.className = 'lint-dot';
-      dot.setAttribute('role', 'img');
-
-      button.append(dot, name, meta);
+      button.append(name, state);
       button.addEventListener('click', () => void this.openTopic(topic.name));
       li.append(button);
       return li;
     });
     this.#ui.topicList.replaceChildren(...items);
-    for (const topic of this.#topics) this.#renderLintDot(topic.name);
+    for (const topic of this.#topics) this.#renderState(topic.name);
   }
 
-  #renderLintDot(name: string): void {
-    const dot = this.#itemFor(name)?.querySelector('.lint-dot');
-    if (!dot) return;
+  /** One line per topic: where its arguments come from, when it was built, its debates and its check. */
+  #renderState(name: string): void {
+    const state = this.#itemFor(name)?.querySelector('.topic-state');
     const topic = this.#topics.find((t) => t.name === name);
-    const status = this.#lint.get(name);
-    let state: string;
-    let label: string;
-    if (topic !== undefined && !topic.compiled.pro && !topic.compiled.con) {
-      state = 'none';
-      label = 'Not compiled, so not checked';
-    } else if (status === undefined || status === 'checking') {
-      state = 'unknown';
-      label = 'Checking the wikis…';
-    } else if (status === 'error' || !status.found) {
-      state = 'unknown';
-      label = 'The wiki check could not run';
-    } else if (status.passed) {
-      state = 'pass';
-      label = 'Wiki check passed';
+    if (!state || topic === undefined) return;
+    const parts: string[] = [];
+    if (topic.mode !== null) parts.push(MODE_LABEL[topic.mode]);
+    let check: string;
+    if (topic.busy) {
+      parts.push(LIBRARY_MESSAGES.building);
+      check = 'busy';
+    } else if (!topic.compiled.pro && !topic.compiled.con) {
+      parts.push(LIBRARY_MESSAGES.notBuilt);
+      check = 'none';
     } else {
-      const issues = status.pro.issues + status.con.issues;
-      state = 'fail';
-      label = `Wiki check found ${issues} issue${issues === 1 ? '' : 's'}`;
+      if (topic.lastCompiled !== null) parts.push(LIBRARY_MESSAGES.built(topic.lastCompiled));
+      for (const side of WIKI_SIDES) if (!topic.compiled[side]) parts.push(LIBRARY_MESSAGES.sideMissing(side));
+      const status = this.#lint.get(name);
+      if (status === undefined || status === 'checking') {
+        check = 'unknown';
+        parts.push(LIBRARY_MESSAGES.checking);
+      } else if (status === 'error' || !status.found) {
+        check = 'unknown';
+        parts.push(LIBRARY_MESSAGES.checkFailed);
+      } else if (status.passed) {
+        check = 'pass';
+        parts.push(LIBRARY_MESSAGES.checkPassed);
+      } else {
+        check = 'fail';
+        parts.push(LIBRARY_MESSAGES.checkFailedIssues(status.pro.issues + status.con.issues));
+      }
     }
-    dot.setAttribute('data-state', state);
-    dot.setAttribute('aria-label', label);
-    dot.setAttribute('title', label);
+    if (topic.debates > 0) parts.push(LIBRARY_MESSAGES.debates(topic.debates));
+    state.textContent = parts.join(' · ');
+    state.setAttribute('data-check', check);
   }
 
   #itemFor(name: string): Element | null {
@@ -318,20 +382,25 @@ export class Library {
     return null;
   }
 
-  #modeBadge(mode: TopicMode | null): HTMLElement {
-    const badge = this.#doc.createElement('span');
-    badge.className = 'badge';
-    badge.dataset['mode'] = mode ?? 'none';
-    badge.textContent = mode === null ? 'New' : MODE_LABEL[mode];
-    badge.title = mode === null ? 'Never compiled' : mode === 'manual' ? 'Manual: compiled from your sources' : 'Auto: compiled from a web search';
-    return badge;
+  // -- start screen and topic view -------------------------------------------------
+
+  /** Closes the open topic and shows the start screen with the topic list. */
+  showStart(focus = false): void {
+    this.#topicRequest += 1;
+    this.#selected = null;
+    this.#detail = null;
+    for (const item of this.#ui.topicList.querySelectorAll('.topic-item')) item.removeAttribute('aria-current');
+    this.#ui.topicView.hidden = true;
+    this.#ui.start.hidden = false;
+    this.#onTopicShown(null);
+    if (focus) this.#ui.startTitle.focus?.();
   }
 
-  // -- topic view -------------------------------------------------------------------
-
-  /** Opens a topic in the Wiki tab: each compiled side starts at its index. */
+  /** Opens a topic on its Both sides view; the Both wikis screen starts each built side at its index. */
   async openTopic(name: string): Promise<void> {
     const request = ++this.#topicRequest;
+    // Another topic starts on Both sides; reopening the same one (after a build) keeps the screen.
+    if ((this.#selected !== name || this.#ui.topicView.hidden) && this.#section !== 'overview') this.selectSection('overview');
     this.#selected = name;
     for (const item of this.#ui.topicList.querySelectorAll('.topic-item')) {
       const current = (item as HTMLElement).dataset['topic'] === name;
@@ -358,8 +427,9 @@ export class Library {
     ui.topicEmpty.hidden = true;
     ui.topicDetail.hidden = false;
     ui.topicTitle.textContent = topic.name;
-    ui.topicMode.replaceChildren(this.#modeBadge(topic.mode));
-    ui.topicCompiled.textContent = compiledLabel(topic.lastCompiled);
+    ui.topicMode.textContent = topic.mode === null ? '' : MODE_LABEL[topic.mode];
+    ui.topicCompiled.textContent = topic.lastCompiled === null ? LIBRARY_MESSAGES.notBuilt : LIBRARY_MESSAGES.built(topic.lastCompiled);
+    this.#renderSideTitles(topic.name);
     this.#onTopicShown(topic);
     await Promise.all(WIKI_SIDES.map((side) => this.#openSide(side)));
   }
@@ -375,7 +445,7 @@ export class Library {
     try {
       result = await this.#api.topics.get(name);
     } catch {
-      return; // The tab keeps showing what it had.
+      return; // The screen keeps showing what it had.
     }
     if (request !== this.#topicRequest || this.#selected !== name) return;
     if (!result.found) {
@@ -386,13 +456,21 @@ export class Library {
     const previous = this.#detail;
     // Pages are unchanged by a source edit; keep the ones the panes were opened with.
     this.#detail = previous === null ? result.topic : { ...result.topic, sides: { pro: { ...result.topic.sides.pro, pages: previous.sides.pro.pages }, con: { ...result.topic.sides.con, pages: previous.sides.con.pages } } };
-    this.#ui.topicMode.replaceChildren(this.#modeBadge(result.topic.mode));
-    const item = this.#itemFor(name)?.querySelector('.badge');
-    item?.replaceWith(this.#modeBadge(result.topic.mode));
+    this.#ui.topicMode.textContent = result.topic.mode === null ? '' : MODE_LABEL[result.topic.mode];
     this.#onTopicShown(this.#detail);
   }
 
+  /** "Side A, for <topic>" and "Side B, against <topic>" on every screen that shows both sides. */
+  #renderSideTitles(topic: string): void {
+    for (const element of this.#doc.querySelectorAll('[data-side-title]')) {
+      const side = element.getAttribute('data-side-title') === 'con' ? 'con' : 'pro';
+      element.textContent = `Side ${LETTER[side]}, ${side === 'pro' ? 'for' : 'against'} ${topic}`;
+    }
+  }
+
   #showTopicMessage(text: string, tone: 'info' | 'error' = 'info'): void {
+    this.#ui.start.hidden = true;
+    this.#ui.topicView.hidden = false;
     this.#ui.topicDetail.hidden = true;
     this.#ui.topicEmpty.hidden = false;
     this.#say(this.#ui.topicEmpty, text, tone);
@@ -558,20 +636,31 @@ export class Library {
     this.#applyLayout();
   }
 
-  /** Shows the Both sides, Wiki, Sources and Compile, Debates or Health tab of the open topic. */
-  selectSection(section: TopicSection): void {
+  /**
+   * Shows one screen of the open topic: Both sides, Both wikis, Sources and
+   * building, Past debates or Check for issues. With `focus`, the new
+   * screen's heading takes the focus; back on Both sides, the button that
+   * opened the screen does.
+   */
+  selectSection(section: TopicSection, focus = false): void {
+    const previous = this.#section;
+    this.#setSection(section);
+    this.#onSectionShown(section);
+    if (!focus) return;
+    if (section === 'overview' && previous !== 'overview') this.#ui.go[previous].focus?.();
+    else this.#ui.sectionTitle[section].focus?.({ preventScroll: true });
+  }
+
+  #setSection(section: TopicSection): void {
     this.#section = section;
     this.#applySection();
-    this.#onSectionShown(section);
   }
 
   #applySection(): void {
-    for (const section of SECTIONS) {
-      const active = section === this.#section;
-      this.#ui.sectionTab[section].setAttribute('aria-selected', String(active));
-      this.#ui.sectionTab[section].tabIndex = active ? 0 : -1;
-      this.#ui.sectionPanel[section].hidden = !active;
-    }
+    for (const section of SECTIONS) this.#ui.sectionPanel[section].hidden = section !== this.#section;
+    const overview = this.#section === 'overview';
+    this.#ui.topicNav.hidden = !overview;
+    this.#ui.topicBack.hidden = overview;
   }
 
   #applyLayout(): void {
@@ -590,65 +679,77 @@ export class Library {
     }
   }
 
-  // -- new topic dialog ------------------------------------------------------------------
-
-  openNewTopicDialog(): void {
-    const ui = this.#ui;
-    ui.dialogForm.reset();
-    ui.dialogCreate.disabled = true;
-    this.#say(ui.dialogMessage, '');
-    if (typeof ui.dialog.showModal === 'function') ui.dialog.showModal();
-    else ui.dialog.setAttribute('open', '');
-    ui.dialogName.focus();
-  }
-
-  #closeDialog(): void {
-    const dialog = this.#ui.dialog;
-    if (typeof dialog.close === 'function') dialog.close();
-    else dialog.removeAttribute('open');
-  }
+  // -- start form ----------------------------------------------------------------------
 
   #selectedMode(): TopicMode {
-    const checked = this.#ui.dialogForm.querySelector('input[name="mode"]:checked');
-    return (checked as HTMLInputElement | null)?.value === 'auto' ? 'auto' : 'manual';
+    const checked = this.#ui.form.querySelector('input[name="mode"]:checked');
+    return (checked as HTMLInputElement | null)?.value === 'manual' ? 'manual' : 'auto';
+  }
+
+  /** Side descriptions apply to web research only; the button and the explanation follow the choice. */
+  #renderStartMode(): void {
+    const ui = this.#ui;
+    const auto = this.#selectedMode() === 'auto';
+    ui.sides.hidden = !auto;
+    ui.create.textContent = auto ? LIBRARY_MESSAGES.startAuto : LIBRARY_MESSAGES.startManual;
+    ui.explain.textContent = auto ? LIBRARY_MESSAGES.explainAuto : LIBRARY_MESSAGES.explainManual;
   }
 
   /** Checks the typed name with the core's rules; shows the core's message when it fails. */
-  #checkDialogName(): ReturnType<typeof validateTopicName> {
+  #checkName(): ReturnType<typeof validateTopicName> {
     const ui = this.#ui;
-    const check = validateTopicName(ui.dialogName.value);
-    ui.dialogCreate.disabled = !check.ok;
-    ui.dialogName.setAttribute('aria-invalid', String(!check.ok && ui.dialogName.value !== ''));
-    if (ui.dialogName.value === '') this.#say(ui.dialogMessage, '');
-    else this.#say(ui.dialogMessage, check.ok ? '' : check.message, check.ok ? 'info' : 'error');
+    const check = validateTopicName(ui.name.value);
+    ui.create.disabled = !check.ok;
+    ui.name.setAttribute('aria-invalid', String(!check.ok && ui.name.value !== ''));
+    if (ui.name.value === '') this.#say(ui.message, '');
+    else this.#say(ui.message, check.ok ? '' : check.message, check.ok ? 'info' : 'error');
     return check;
   }
 
-  async #submitDialog(): Promise<void> {
+  async #submit(): Promise<void> {
     const ui = this.#ui;
-    const check = this.#checkDialogName();
+    const check = this.#checkName();
     if (!check.ok) {
-      this.#say(ui.dialogMessage, check.message, 'error');
+      this.#say(ui.message, check.message, 'error');
       return;
     }
-    ui.dialogCreate.disabled = true;
+    const mode = this.#selectedMode();
+    const stances = { pro: sideDescription(ui.sideInput.pro.value), con: sideDescription(ui.sideInput.con.value) };
+    for (const side of WIKI_SIDES) {
+      const stance = stances[side];
+      if (mode === 'auto' && !stance.ok) {
+        this.#say(ui.message, stance.message, 'error');
+        ui.sideInput[side].focus?.();
+        return;
+      }
+    }
+    const stance = (side: WikiSide) => {
+      const value = stances[side];
+      return mode === 'auto' && value.ok ? value.value : null;
+    };
+    ui.create.disabled = true;
     let result;
     try {
-      result = await this.#api.topics.create(check.name, this.#selectedMode());
+      result = await this.#api.topics.create(check.name, mode);
     } catch {
-      this.#say(ui.dialogMessage, LIBRARY_MESSAGES.createFailed, 'error');
-      ui.dialogCreate.disabled = false;
+      this.#say(ui.message, LIBRARY_MESSAGES.createFailed, 'error');
+      ui.create.disabled = false;
       return;
     }
     if (!result.created) {
       // The core's own message, word for word.
-      this.#say(ui.dialogMessage, result.message, 'error');
-      ui.dialogCreate.disabled = false;
+      this.#say(ui.message, result.message, 'error');
+      ui.create.disabled = false;
       return;
     }
-    this.#closeDialog();
-    this.#selected = result.topic.name;
+    const created: CreatedTopic = { name: result.topic.name, mode, proStance: stance('pro'), conStance: stance('con') };
+    ui.form.reset();
+    this.#checkName();
+    this.#renderStartMode();
+    this.#selected = created.name;
     await this.reload();
+    await this.#opening;
+    if (this.#selected === created.name && this.#detail !== null) await this.#onCreated(created);
   }
 
   // -- wiring --------------------------------------------------------------------------
@@ -657,18 +758,10 @@ export class Library {
     const ui = this.#ui;
     ui.refresh.addEventListener('click', () => void this.reload());
     ui.topicsRetry.addEventListener('click', () => void this.reload());
-    ui.newTopic.addEventListener('click', () => this.openNewTopicDialog());
-    SECTIONS.forEach((section, index) => {
-      const tab = ui.sectionTab[section];
-      tab.addEventListener('click', () => this.selectSection(section));
-      tab.addEventListener('keydown', (event) => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        const step = event.key === 'ArrowRight' ? 1 : SECTIONS.length - 1;
-        const other = SECTIONS[(index + step) % SECTIONS.length]!;
-        this.selectSection(other);
-        ui.sectionTab[other].focus();
-      });
-    });
+    for (const section of ['wiki', 'compile', 'debates', 'health'] as const) {
+      ui.go[section].addEventListener('click', () => this.selectSection(section, true));
+    }
+    ui.topicBack.addEventListener('click', () => this.selectSection('overview', true));
     ui.layoutSplit.addEventListener('click', () => this.setLayout('split'));
     ui.layoutTabs.addEventListener('click', () => this.setLayout('tabs'));
     for (const side of WIKI_SIDES) {
@@ -684,12 +777,14 @@ export class Library {
         if (pane.log.open) void this.#loadLog(side);
       });
     }
-    ui.dialogName.addEventListener('input', () => void this.#checkDialogName());
-    ui.dialogForm.addEventListener('submit', (event) => {
+    ui.name.addEventListener('input', () => void this.#checkName());
+    for (const input of ui.form.querySelectorAll('input[name="mode"]')) {
+      input.addEventListener('change', () => this.#renderStartMode());
+    }
+    ui.form.addEventListener('submit', (event) => {
       event.preventDefault();
-      void this.#submitDialog();
+      void this.#submit();
     });
-    ui.dialogCancel.addEventListener('click', () => this.#closeDialog());
   }
 
   #say(target: HTMLElement, text: string, tone: 'info' | 'error' = 'info'): void {
@@ -698,6 +793,14 @@ export class Library {
   }
 }
 
-function compiledLabel(lastCompiled: string | null): string {
-  return lastCompiled === null ? 'Not compiled' : `Compiled ${lastCompiled.slice(0, 10)}`;
+/** Most recently built first; topics never built follow, by name. */
+function recentFirst(topics: readonly TopicSummary[]): TopicSummary[] {
+  return [...topics].sort((a, b) => {
+    if (a.lastCompiled !== b.lastCompiled) {
+      if (a.lastCompiled === null) return 1;
+      if (b.lastCompiled === null) return -1;
+      return a.lastCompiled < b.lastCompiled ? 1 : -1;
+    }
+    return a.name.localeCompare(b.name);
+  });
 }
