@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -10,9 +10,9 @@ import { HelperError, helperCommand, helperEnvironment, HelperProcess } from '..
 import { createIpcHandlers, type InvokeEventLike, type SettingsHandlers } from '../src/main/ipc.ts';
 import type { HelperClient } from '../src/main/settings-service.ts';
 import { MalformedReplyError, TopicsService } from '../src/main/topics-service.ts';
+import { copyCliTopics } from './fixtures/cli-topics.ts';
 import { findTestPython } from './fixtures/python.ts';
 
-const FIXTURE_TOPICS = fileURLToPath(new URL('./fixtures/cli-topics', import.meta.url));
 const DESKTOP = fileURLToPath(new URL('..', import.meta.url));
 
 /** Answers each method from a table; a function value may throw. */
@@ -109,7 +109,7 @@ describe('topic library against the real helper (fake mode)', { skip: python ===
     workDir = mkdtempSync(path.join(os.tmpdir(), 'topics-service-test-'));
     const topicsDir = path.join(workDir, 'topics');
     // An existing CLI topics folder, opened as it is.
-    cpSync(FIXTURE_TOPICS, topicsDir, { recursive: true });
+    copyCliTopics(topicsDir);
     const { args } = helperCommand({
       packaged: false, resourcesPath: '', appPath: DESKTOP, platform: process.platform, devPython: python!,
       fake: true, join: path.join, isAbsolute: path.isAbsolute,

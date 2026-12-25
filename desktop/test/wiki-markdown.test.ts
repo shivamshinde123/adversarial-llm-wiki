@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import {
@@ -11,8 +12,9 @@ import {
   splitFrontmatter,
   splitWikiLink,
 } from '../src/renderer/wiki-markdown.ts';
+import { materializeCliTopics } from './fixtures/cli-topics.ts';
 
-const fixture = (rel: string) => readFileSync(new URL(`./fixtures/cli-topics/${rel}`, import.meta.url), 'utf8');
+const fixture = (rel: string) => readFileSync(path.join(materializeCliTopics(), rel), 'utf8');
 
 function setup() {
   const dom = new JSDOM('<!doctype html><body><article data-side="con"><div id="out"></div></article></body>', {

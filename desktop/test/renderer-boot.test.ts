@@ -15,9 +15,10 @@ import { JSDOM } from 'jsdom';
 import { IPC_CONTRACT_VERSION, IPC_CHANNELS, type IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi } from '../src/shared/renderer-api.ts';
 import { DEFAULT_MODEL } from '../src/shared/settings-contract.ts';
+import { materializeCliTopics } from './fixtures/cli-topics.ts';
 
 const DESKTOP = fileURLToPath(new URL('..', import.meta.url));
-const TOPICS = path.join(DESKTOP, 'test', 'fixtures', 'cli-topics');
+const TOPICS = materializeCliTopics();
 const HTML = readFileSync(path.join(DESKTOP, 'src', 'renderer', 'index.html'), 'utf8');
 
 async function bundle(): Promise<string> {

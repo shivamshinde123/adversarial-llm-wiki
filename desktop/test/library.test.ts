@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { createRendererApi, type WikiApi } from '../src/shared/renderer-api.ts';
 import { IPC_CHANNELS, type IpcChannel } from '../src/shared/ipc-contract.ts';
@@ -14,9 +13,10 @@ import {
 } from '../src/shared/topics-contract.ts';
 import { DEFAULT_LAYOUT, Library, LIBRARY_MESSAGES } from '../src/renderer/library.ts';
 import { createWikiRenderer, routeLinkClick } from '../src/renderer/wiki-markdown.ts';
+import { materializeCliTopics } from './fixtures/cli-topics.ts';
 
 const HTML = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
-const TOPICS = fileURLToPath(new URL('./fixtures/cli-topics', import.meta.url));
+const TOPICS = materializeCliTopics();
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 async function settle(): Promise<void> {
