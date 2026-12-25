@@ -392,11 +392,11 @@ code {
 .topic-view > .topic-empty,
 .topic-head,
 .tab-strip,
-.topic-view [role="tabpanel"]:not(#overview-tab-panel) {
+#topic-detail > [role="tabpanel"]:not(#overview-tab-panel) {
   margin-inline: 40px;
 }
 
-.topic-view [role="tabpanel"]:not(#overview-tab-panel) {
+#topic-detail > [role="tabpanel"]:not(#overview-tab-panel) {
   padding-bottom: 40px;
 }
 
@@ -1021,7 +1021,7 @@ label.radio {
   .topic-view > .topic-empty,
   .topic-head,
   .tab-strip,
-  .topic-view [role="tabpanel"]:not(#overview-tab-panel) {
+  #topic-detail > [role="tabpanel"]:not(#overview-tab-panel) {
     margin-inline: 20px;
   }
 }
