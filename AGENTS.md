@@ -33,7 +33,7 @@ The core invariants above hold for the app too. In particular:
 
 - stdout carries protocol messages only (NDJSON); logs go to stderr.
 - A new or changed method, parameter, event or error code is documented in `docs/sidecar-protocol.md` in the same change; `tests/test_server.py` fails when the document and server disagree. Incompatible changes bump the protocol version.
-- The API key reaches the helper only through `configure` on stdin and is redacted from everything it writes. The helper ignores `ANTHROPIC_API_KEY` and `.env`. Never put the key in argv, the environment, files other than the encrypted `api-key.bin`, logs or replies to the renderer.
+- The API key reaches the helper only through `configure` on stdin and is redacted from everything it writes. The helper ignores `OPENROUTER_API_KEY` and `.env`. Never put the key in argv, the environment, files other than the encrypted `api-key.bin`, logs or replies to the renderer.
 - The helper opens no network port and never reads a path the app supplies for source content (`sources.add` takes a name and text).
 - Fake mode (`--fake`) is for tests and the CI smoke test only.
 
@@ -41,8 +41,8 @@ The core invariants above hold for the app too. In particular:
 
 - Wiki, debate and lint text is untrusted model output: render markdown only through `wiki-markdown.ts` (markdown-it with `html: false` plus DOMPurify), and everything else with `textContent`. Keep the strict CSP; no inline script, `eval` or remote content.
 - Every IPC channel checks the sender and validates every argument; errors reach the page only as fixed messages. A new channel or screen updates `desktop/SECURITY.md` in the same change.
-- Anthropic is the only provider; the model is configurable and defaults to `claude-opus-4-6`.
-- Tests never call the Anthropic API or the web: use mocks, the stub helper or the helper's fake mode.
+- OpenRouter is the only provider (no Anthropic fallback); the model is an OpenRouter id, configurable, and defaults to `anthropic/claude-opus-4.6` in both `llm.py` and `settings-contract.ts`. Anthropic keys (`sk-ant-...`) are refused and never sent.
+- Tests never call OpenRouter or the web: use mocks, the stub helper or the helper's fake mode.
 - Builds stay unsigned, per-user NSIS for Windows x64, with no auto-update and no publishing.
 
 ## graphify
