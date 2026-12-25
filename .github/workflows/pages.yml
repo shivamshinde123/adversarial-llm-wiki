@@ -1,0 +1,129 @@
+name: Pages
+
+# Publishes the website in site/ to GitHub Pages.
+#
+# Pages is served by the classic build from the `gh-pages` branch (Settings ->
+# Pages -> Deploy from a branch: gh-pages, /). This workflow assembles the site
+# and adds it to `gh-pages` as a new commit (a fast-forward push, never a force
+# push), so no Pages setting has to change. The page itself is reviewed on
+# master like any other change; nothing is ever written to master.
+#
+# The split-screen screenshot comes from the rolling `latest-build` release
+# (see latest-build.yml) at publish time, and the site is published again
+# whenever that workflow finishes, so the picture follows the latest build.
+# Pull requests that touch the site run the same assembly as a dry run and
+# upload the result for review; they never push.
+
+on:
+  push:
+    branches: [master]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  pull_request:
+    branches: [master]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  workflow_run:
+    workflows: [Latest build]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Assemble the site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # For workflow_run this is master's head, the commit the site is published from.
+          ref: ${{ github.event_name == 'workflow_run' && 'master' || '' }}
+
+      - name: Copy the site and add the latest build's screenshot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          rm -rf _site
+          cp -R site _site
+          touch _site/.nojekyll
+          shot=adversarial-wiki-split-screen.png
+          mkdir -p _site/assets
+          if gh release download latest-build --repo "$REPO" --pattern "$shot" --dir _site/assets --clobber \
+             && [ "$(head -c 8 "_site/assets/$shot" | od -An -tx1 | tr -d ' \n')" = 89504e470d0a1a0a ]; then
+            echo "Added $shot from the latest-build release."
+          else
+            rm -f "_site/assets/$shot"
+            # No release yet: publish the page without the picture rather than with a broken image.
+            python3 - <<'EOF'
+          import re
+          path = "_site/index.html"
+          html = open(path, encoding="utf-8").read()
+          html, n = re.subn(r"<!-- screenshot:start -->.*?<!-- screenshot:end -->", "", html, flags=re.S)
+          assert n == 1, "screenshot markers not found"
+          open(path, "w", encoding="utf-8").write(html)
+          EOF
+            echo "::warning title=No screenshot::The latest-build release has no $shot yet; the page is published without it."
+          fi
+          git rev-parse HEAD > _site/.source-commit
+          find _site -type f | sort
+
+      - name: Upload the assembled site
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site-${{ github.run_id }}
+          path: _site/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish to the gh-pages branch
+    needs: build
+    # master only (push, a manual run on master, or after Latest build); never a pull request.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the assembled site
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site-${{ github.run_id }}
+          path: _site
+
+      - name: Check out gh-pages
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: gh-pages
+
+      - name: Commit the site on top of gh-pages (fast-forward only)
+        run: |
+          set -euo pipefail
+          source_commit="$(cat _site/.source-commit)"
+          rm _site/.source-commit
+          cd gh-pages
+          git rm -r -q --ignore-unmatch .
+          cp -R ../_site/. .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "The site on gh-pages is already up to date."
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "docs(site): publish the website from master ${source_commit:0:12}"
+          git push origin HEAD:gh-pages
+          echo "Published $(git rev-parse HEAD) to gh-pages." >> "$GITHUB_STEP_SUMMARY"
