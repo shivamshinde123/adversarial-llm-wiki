@@ -736,6 +736,12 @@ label.choice input:disabled + span {
   padding: 0 max(40px, calc((100% - 46rem) / 2)) 64px;
 }
 
+/* With first run and settings both hidden, the empty shell would keep its bottom padding
+   under the topic view and lift the sticky answer bar off the window's bottom edge. */
+.shell:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
 .settings-group {
   margin: 0 0 40px;
   padding-top: 24px;
@@ -807,10 +813,34 @@ label.choice input:disabled + span {
   flex-grow: 2.4;
 }
 
+/* Sources hidden: the header and the source count, kept compact so the answer bar fits below. */
+.half[data-collapsed="true"] {
+  gap: 16px;
+  padding-bottom: 24px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .half {
     transition: flex-grow 240ms ease;
   }
+}
+
+/*
+ * The side's header (label, sources and room toggles, stance) stays at the top of the
+ * topic's scroll container (#home-view) while that half's claims scroll under it.
+ * The negative margins give the stuck header room above and below without moving
+ * anything in the unscrolled layout.
+ */
+.half-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  margin: -16px 0 -12px;
+  padding: 16px 0 12px;
+  background: inherit;
 }
 
 .half-head {
@@ -826,6 +856,12 @@ label.choice input:disabled + span {
   font-size: 20px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.half-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .pill-toggle {
@@ -966,12 +1002,20 @@ label.choice input:disabled + span {
   color: var(--muted-side);
 }
 
+/*
+ * The questions and the answer box stay at the bottom of the topic's scroll container,
+ * so long claim lists never push the answer bar off screen.
+ */
 .split-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 24px 48px;
   padding: 32px 40px 40px;
+  background: var(--page);
 }
 
 .footer-questions {
@@ -996,6 +1040,15 @@ label.choice input:disabled + span {
   margin: 0;
   padding-left: 22px;
   overflow-wrap: anywhere;
+}
+
+/* Long questions scroll inside the footer rather than growing it over the halves. */
+.footer-questions ol,
+.footer-questions .markdown {
+  box-sizing: border-box;
+  max-width: 100%;
+  max-height: 30vh;
+  overflow-y: auto;
 }
 
 .footer-questions p {
@@ -1510,5 +1563,16 @@ label.choice input:disabled + span {
 
   .topic-nav {
     margin-left: 0;
+  }
+
+  /* Stacked: a shorter sticky footer leaves room for the halves. */
+  .split-footer {
+    gap: 16px;
+    padding-block: 20px 24px;
+  }
+
+  .footer-questions ol,
+  .footer-questions .markdown {
+    max-height: 18vh;
   }
 }
