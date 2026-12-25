@@ -1,0 +1,496 @@
+/*
+ * Adversarial Wiki website.
+ *
+ * Tokens adapted from the ElevenLabs design system on Refero Styles
+ * (https://styles.refero.design/style/031056ff-7af1-46db-8daa-115f731c5d26),
+ * "warm cream editorial with whispered headlines": eggshell canvas, warm taupe
+ * surfaces, hairline borders, light display type with tight tracking, fully
+ * pilled buttons, 20-24px card radii, flat surfaces with no heavy shadows.
+ * Values only; no fonts or other assets are copied. Fonts are system fonts
+ * (no downloads). The only accents are the app's own Side A / Side B tints,
+ * used for the product visual.
+ */
+:root {
+  --canvas: #fdfcfc;        /* eggshell page */
+  --surface: #f5f3f1;       /* warm taupe surface */
+  --hairline: #ebe8e4;      /* hairline borders */
+  --ink: #0c0a09;           /* headings, primary button */
+  --text: #292524;          /* body text */
+  --muted: #57534e;         /* secondary text: 7.0:1 on canvas, 6.4:1 on surface */
+  --side-a: #f2f3f5;        /* the app's Side A tint */
+  --side-a-ink: #555a61;
+  --side-b: #e3dad0;        /* the app's Side B tint */
+  --side-b-ink: #544a3f;
+  --focus: #2b6bff;         /* the app's focus ring */
+
+  --radius-card: 24px;
+  --radius-inner: 20px;
+  --radius-pill: 9999px;
+
+  --font: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: light;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--text);
+  font: 400 17px/1.6 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+a {
+  color: var(--ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+code,
+pre {
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+
+:not(pre) > code {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  padding: 0.05em 0.35em;
+  overflow-wrap: anywhere;
+}
+
+pre {
+  margin: 0.75rem 0;
+  padding: 1rem 1.25rem;
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  overflow-x: auto;
+  line-height: 1.55;
+}
+
+.skip {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 10;
+  padding: 0.6rem 1.1rem;
+  background: var(--ink);
+  color: var(--canvas);
+  border-radius: var(--radius-pill);
+}
+
+.skip:focus {
+  top: 1rem;
+}
+
+.wrap {
+  width: min(1120px, 100% - 3rem);
+  margin-inline: auto;
+}
+
+.narrow {
+  width: min(860px, 100% - 3rem);
+  text-align: center;
+}
+
+/* Header */
+
+.top {
+  border-bottom: 1px solid var(--hairline);
+}
+
+.top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  flex-wrap: wrap;
+  padding-block: 1.1rem;
+}
+
+.wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 500;
+  font-size: 1.05rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+
+.mark {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--ink);
+  background: linear-gradient(90deg, var(--side-a) 50%, var(--side-b) 50%);
+}
+
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.95rem;
+}
+
+.nav a {
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.nav a:hover {
+  color: var(--ink);
+}
+
+/* Type */
+
+.eyebrow {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.display,
+.display-2 {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+
+.display {
+  font-size: clamp(2.6rem, 6.2vw, 4.75rem);
+  line-height: 1.04;
+}
+
+.display-2 {
+  max-width: 22ch;
+  font-size: clamp(2rem, 4.2vw, 3.1rem);
+  line-height: 1.08;
+  margin-bottom: 1.25rem;
+}
+
+h3 {
+  margin: 0 0 0.5rem;
+  color: var(--ink);
+  font-size: 1.12rem;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+
+p {
+  margin: 0 0 1rem;
+}
+
+.lede {
+  max-width: 62ch;
+  margin: 1.5rem auto 2rem;
+  color: var(--muted);
+  font-size: 1.15rem;
+}
+
+.fine {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* Buttons: fully pilled, black primary, eggshell outline secondary */
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: center;
+  margin-bottom: 1.25rem;
+}
+
+.actions.left {
+  justify-content: flex-start;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 48px;
+  padding: 0 1.5rem;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--ink);
+  font-weight: 500;
+  font-size: 1rem;
+  text-decoration: none;
+}
+
+.btn-primary {
+  background: var(--ink);
+  color: var(--canvas);
+}
+
+.btn-primary:hover {
+  background: #292524;
+}
+
+.btn-secondary {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.btn-secondary:hover {
+  background: var(--surface);
+}
+
+.tag {
+  padding: 0.1rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--canvas);
+  color: var(--ink);
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+/* Hero and product visual */
+
+.hero {
+  padding-block: clamp(3.5rem, 9vw, 6.5rem) clamp(2rem, 6vw, 4rem);
+}
+
+.product {
+  margin-block: clamp(2.5rem, 6vw, 4rem) 0;
+}
+
+.product-frame {
+  /* The app's two halves behind its own screenshot. */
+  padding: clamp(0.75rem, 3vw, 2.5rem);
+  border-radius: var(--radius-card);
+  background: linear-gradient(90deg, var(--side-a) 50%, var(--side-b) 50%);
+}
+
+.product-frame img {
+  width: 100%;
+  max-height: 720px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: var(--radius-inner);
+  border: 1px solid var(--hairline);
+  background: #ffffff;
+}
+
+.product figcaption {
+  margin-top: 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* Sections */
+
+.section {
+  padding-block: clamp(3.5rem, 8vw, 6rem);
+  border-top: 1px solid var(--hairline);
+}
+
+.section-surface {
+  background: var(--surface);
+}
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: clamp(2rem, 5vw, 4rem);
+  align-items: start;
+}
+
+.halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 2.5rem 0 1.5rem;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.half {
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+}
+
+.half-a {
+  background: var(--side-a);
+  color: #26292e;
+}
+
+.half-b {
+  background: var(--side-b);
+  color: #2a241e;
+}
+
+.half-label {
+  margin-bottom: 0.75rem;
+  font-weight: 500;
+  font-size: 0.9rem;
+}
+
+.half-a .half-label {
+  color: var(--side-a-ink);
+}
+
+.half-b .half-label {
+  color: var(--side-b-ink);
+}
+
+.half-claim {
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.cards {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards.three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.card {
+  padding: clamp(1.4rem, 3vw, 2rem);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.card-canvas {
+  background: var(--canvas);
+}
+
+.card p:last-child,
+.card li:last-child {
+  margin-bottom: 0;
+}
+
+.step-n {
+  margin-bottom: 1rem;
+  color: var(--muted);
+  font-family: var(--font-display);
+  font-weight: 300;
+  font-size: 2.5rem;
+  line-height: 1;
+}
+
+.plain-steps {
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.25rem;
+}
+
+.plain-steps li {
+  margin-bottom: 0.75rem;
+}
+
+.plain-steps pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code {
+  margin: 0;
+  background: var(--surface);
+}
+
+/* Footer */
+
+.foot {
+  padding-block: 2.5rem 3rem;
+  border-top: 1px solid var(--hairline);
+}
+
+.foot-row {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.foot-row p {
+  max-width: 90ch;
+}
+
+/* Narrow screens: the halves and columns stack. */
+
+@media (max-width: 860px) {
+  .split,
+  .cards.three {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 16px;
+  }
+
+  .halves {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .product-frame {
+    background: linear-gradient(180deg, var(--side-a) 50%, var(--side-b) 50%);
+  }
+
+  .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* Motion only for people who have not asked for less of it. */
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  .btn,
+  .nav a {
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+}
