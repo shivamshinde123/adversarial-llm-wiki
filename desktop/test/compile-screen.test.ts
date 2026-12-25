@@ -195,7 +195,8 @@ describe('Sources and Compile tab', () => {
     screen.show(topic('ai-rules', 'auto'));
     assert.equal($('compile-auto').hidden, false);
     assert.equal($('compile-manual').hidden, true);
-    $<HTMLTextAreaElement>('stance-pro').value = '  regulation protects people ';
+    assert.equal($('side-name-pro').tagName, 'TEXTAREA');
+    $<HTMLTextAreaElement>('side-name-pro').value = '  regulation protects people ';
     $<HTMLButtonElement>('compile-start').click();
     await settle();
     assert.deepEqual(calls[0], [IPC_CHANNELS.compileStart, ['ai-rules', { mode: 'auto', proStance: 'regulation protects people', conStance: null }]]);

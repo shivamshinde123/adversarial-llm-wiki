@@ -136,7 +136,7 @@ export class CompileScreen {
       list: byId<HTMLElement>(doc, `sources-${s}`),
       empty: byId<HTMLElement>(doc, `sources-empty-${s}`),
       truncation: byId<HTMLElement>(doc, `truncation-${s}`),
-      stance: byId<HTMLTextAreaElement>(doc, `stance-${s}`),
+      stance: byId<HTMLTextAreaElement>(doc, `side-name-${s}`),
       bar: byId<HTMLProgressElement>(doc, `progress-${s}`),
       barText: byId<HTMLElement>(doc, `progress-text-${s}`),
     });
