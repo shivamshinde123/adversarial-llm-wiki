@@ -133,7 +133,7 @@ cd desktop && npm ci && npm run check  # typecheck, node --test, build
 The core invariants above hold for the app too. In particular:
 
 - **Index-first retrieval:** debates in the app go through `debate.py` (`start_debate`, `answer_round`), which reads `index.md` first and loads only the articles it names. Never send whole wikis to the model.
-- **Three-part debate output:** every debate has the pro argument, the con argument and the hidden-assumption layer, in `output.md` in the CLI's format plus `state.json`. The Debates tab shows all three.
+- **Three-part debate output:** every debate has the pro argument, the con argument and the hidden-assumption layer, in `output.md` in the CLI's format plus `state.json`. The desktop app's Past debates screen shows all three.
 - **`[[wiki-links]]`:** the app reads and writes the same Obsidian-style links; the renderer resolves them the way `lint` does and opens them in the app.
 - **No `raw/` in auto mode:** the app creates `raw/pro` and `raw/con` only for manual topics and never saves fetched pages.
 - **Same files as the CLI:** the app reads and writes the CLI's `topics/` layout. CLI flags, console output and the on-disk format do not change for the app.

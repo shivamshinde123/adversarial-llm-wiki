@@ -86,8 +86,12 @@ Wiki** to the Start menu. It does not start the app; open it from the Start menu
    work without a key; compiling and debating need one. You can add, replace, test or remove the key later
    in **Settings**, which also sets the model (default `anthropic/claude-opus-4.6`; any OpenRouter model id).
    See [Model provider: OpenRouter](#model-provider-openrouter).
-3. Create a topic with **+ New topic**, add sources (manual) or stances (auto) in **Sources and Compile**,
-   compile, then ask a question in **Debates**.
+3. On the start screen, type what you are deciding, choose **Search the web for me** or **I'll add my own
+   files**, and start. The app builds both sides (after you add files, if you chose your own), then opens
+   the topic on **Both sides**, where you can ask both sides a question. **Read both wikis**, **Sources and
+   building**, **Past debates** and **Check for issues** are one click away from there. Topic folders and
+   files keep their formats, so a workspace from an earlier version or the command line needs no
+   migration.
 
 ### Where your data is
 
@@ -150,7 +154,7 @@ message. The CLI keeps its own key in `.env`; the app keeps its own in Settings.
   versions yourself.
 - **Source truncation:** the compiler sends the model only the first 12,000 characters of a side's
   combined sources, in the app and the CLI alike. Sources past that point are ignored; the Sources and
-  Compile tab says when a side is over the limit. Several short, focused sources work better than one long
+  building screen says when a side is over the limit. Several short, focused sources work better than one long
   one.
 - **Web search is fragile:** auto mode searches with DuckDuckGo through the unofficial `ddgs` library,
   without an API key. It is rate limited and can break when the site changes. A failed query is skipped

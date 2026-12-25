@@ -42,16 +42,43 @@ ADVERSARIAL_WIKI_DEV_PYTHON="$PWD/../.venv/bin/python" npm start
 The main process starts the helper at launch, restarts it with backoff if it crashes, and stops it on quit.
 See [SECURITY.md](SECURITY.md#bundled-python-helper) for how it is isolated and how the API key reaches it.
 
+## Screens
+
+Every screen uses the same look: white pages, large black type, pill-shaped buttons and inputs, black
+pills for the main action, and, wherever both sides appear, Side A on its grey tint (#F2F3F5) and Side B on
+its warm tint (#E3DAD0). The halves stack on narrow windows, focus is always shown with a blue ring, and
+nothing moves when the system asks for reduced motion. Labels use plain words: the app says *build* for
+`compile`, *Check for issues* for `lint`, *Side A* and *Side B* for pro and con, and never shows a command
+or a file name as a label.
+
+There are no tabs or sidebar. The header has **All topics** (when a topic is open), **Rebuild** (when it
+can be rebuilt) and **Settings**. Every feature is at most two clicks from a topic:
+
+| Screen | How to get there |
+|---|---|
+| Start and your topics | App start; **All topics** in the header |
+| Both sides (the topic's first screen) | A topic in the list; **Back to both sides** on any topic screen |
+| Both wikis | **Read both wikis**; a claim link, citation or **Go to page** opens the page there |
+| Sources and building | **Sources and building**; **Rebuild** in the header; **Add sources and build** on an unbuilt topic |
+| Past debates | **Past debates** |
+| Check for issues | **Check for issues** |
+| Settings | **Settings** in the header; **Add a key in Settings** wherever a missing key blocks something |
+
+When a screen opens, keyboard focus moves to its title; going back to both sides puts focus on the button
+that opened the screen.
+
 ## Settings and first run
 
-On first launch the app asks where topics live: the default `Documents\Adversarial Wiki` (created with a
-`topics` folder inside), or any folder the owner picks. Picking a folder named `topics`, such as the
-`topics` folder of a command-line checkout, opens it as it is; any other folder gets a `topics` folder
-inside. Then it offers to take the OpenRouter API key, which can be skipped: browsing works without one.
+On first launch the app shows a **Welcome** screen that asks where topics live: the default
+`Documents\Adversarial Wiki` (created with a `topics` folder inside), or any folder the owner picks.
+Picking a folder named `topics`, such as the `topics` folder of a command-line checkout, opens it as it
+is; any other folder gets a `topics` folder inside. Then it offers to take the OpenRouter API key, which
+can be skipped: reading wikis, past debates and the issue check work without one.
 
-Settings can set, replace, remove and test the key, change the workspace (the running helper is re-pointed
-without a restart), override the model (an OpenRouter model id; default `anthropic/claude-opus-4.6`), show the version and open the log
-folder. The key is encrypted with Electron's `safeStorage` and never returned to the page; see
+**Settings** is a full screen with four groups: *Your OpenRouter key* (save, replace, test or remove it),
+*Where your topics live* (the running helper is re-pointed without a restart), *Model* (an OpenRouter
+model id; default `anthropic/claude-opus-4.6`) and *About* (version and **Open logs**). **Back** returns
+to where you were. The key is encrypted with Electron's `safeStorage` and never returned to the page; see
 [SECURITY.md](SECURITY.md#api-key-storage). Non-secret settings are in `<userData>/settings.json` and the
 main-process log is `<logs>/main.log`.
 
@@ -60,14 +87,26 @@ Anthropic keys no longer work: a key saved by an earlier version (an Anthropic k
 first start after the update, never sent anywhere, and Settings asks for an OpenRouter key. Typing an
 Anthropic key is refused with a plain message.
 
-## Topic library and wiki browser
+## Start screen and your topics
 
-The home screen lists every topic in the workspace's `topics` folder, including topics the command-line
-tool created (no migration). Each row shows the topic's mode (Manual, Auto, or New when it was never
-compiled), the date it was last compiled, and a dot for the offline wiki check (`lint`): green when both
-sides pass, red with the issue count otherwise, hollow while checking or when the check could not run.
-**+ New topic** creates the topic's folders; the name is checked as you type with the same rules and
-messages as the command line, including the names Windows reserves (`CON`, `NUL`, `COM1`, ...).
+The home screen asks **What are you deciding?** Type the decision's name, choose where the arguments come
+from (**Search the web for me** or **I'll add my own files**) and, for web research, optionally describe
+what Side A and Side B argue. The name is checked as you type with the same rules and messages as the
+command line, including the names Windows reserves (`CON`, `NUL`, `COM1`, ...).
+
+- **Start research** (web) creates the topic and, when a key is set and the computer is online, starts
+  building both sides right away on the Sources and building screen. Without a key the topic is still
+  created, and the screen says why it cannot build yet, with **Add a key in Settings**.
+- **Create and add files** (own files) creates the topic and opens Sources and building, where you add
+  each side's files.
+
+Below, **Your topics** lists every topic in the workspace's `topics` folder, most recently built first,
+including topics the command-line tool created. Each row says in plain words where its arguments come
+from (*From the web* or *From your files*), when it was built (or *Not built yet*, *Building now*), the
+result of the offline issue check (*No issues found*, *2 issues to check*) and how many debates it has.
+**Refresh** reads the folder again.
+
+## Both sides and both wikis
 
 A topic opens on **Both sides**: the latest debate's question as the heading, then the two wikis as two
 tinted halves, Side A (for) on the left and Side B (against) on the right. Each half shows the side's
@@ -79,62 +118,63 @@ returns. Below the halves are the debate's questions and one box: while the late
 round, what you type is saved as your answer for that round and both sides come back with sharper
 questions; otherwise it starts a new debate with what you typed as the question. It is not a free-form chat,
 because the debate engine does not have one. A topic that is not built yet, or has one side missing, offers
-**Add sources and build**, which opens the Sources and Compile tab; so does **Rebuild** in the header. There
-is no export: neither the app nor the command line has one.
+**Add sources and build**. There is no export: neither the app nor the command line has one.
 
-The **Wiki** tab shows the Pro and Con wikis side by side (the default) or as tabs; the choice is
-remembered. Each side opens at `index.md`; `[[wiki-links]]` open the linked page in the app, and the
-**Index** button goes back. An auto-mode article lists its frontmatter sources as links, and
-`log.md` is in a collapsible **Compilation log** panel. Web links open in the browser only after you
-confirm the exact URL; any other kind of link is shown as plain text. Browsing needs no network and no
-API key. Wiki text is model output over web pages, so it is sanitized before it is shown; see
+**Read both wikis** shows the full Side A and Side B wikis on their tints, side by side (the default) or
+one at a time; the choice is remembered. Each side opens at `index.md`; `[[wiki-links]]` open the linked
+page in the app, and the **Index** button goes back. A web-research article lists its sources as links,
+and `log.md` is in a collapsible **Build history** panel. Web links open in the browser only after you
+confirm the exact URL; any other kind of link is shown as plain text. Reading needs no network and no API
+key. Wiki text is model output over web pages, so it is sanitized before it is shown; see
 [SECURITY.md](SECURITY.md#rendering-untrusted-wiki-text).
 
-## Sources and compile
+## Sources and building
 
-The **Sources and Compile** tab of a topic compiles its two wikis, as `adversarial-wiki compile` does, and
+The **Sources and building** screen builds a topic's two wikis, as `adversarial-wiki compile` does, and
 writes the same files.
 
-- **Manual topics:** drop `.md`, `.txt` or `.url` files on the Pro or Con zone, or use **Choose files…**.
-  Each is copied into the topic's `raw/pro` or `raw/con` folder (the original is not changed) and listed
-  with its size and a **Remove** button. Folders, links and shortcuts, other file types, files over 8 MiB
-  and files that are not UTF-8 text are refused, each with a reason. A `.url` file lists one web address
-  per line; those pages are downloaded when you compile.
-- **Auto topics:** optional Pro and Con stance fields describe what each side should argue; the app
-  searches the web for each side. A topic that was never compiled lets you choose either mode.
-- **Compile** shows each step as it happens, a progress bar per side and **Cancel**. Cancel stops at the
-  next step; a side whose new wiki was not finished keeps its previous wiki exactly as it was, and the
-  message says which side, if any, was already rebuilt. Other topics can be opened meanwhile.
+- **Topics built from your files:** drop `.md`, `.txt` or `.url` files on Side A's or Side B's half, or use
+  **Choose files…**. Each is copied into the topic's `raw/pro` or `raw/con` folder (the original is not
+  changed) and listed with its size and a **Remove** button. Folders, links and shortcuts, other file
+  types, files over 8 MiB and files that are not UTF-8 text are refused, each with a reason. A `.url` file
+  lists one web address per line; those pages are downloaded when you build.
+- **Topics researched on the web:** optional fields describe what each side should argue; the app
+  searches the web for each side. A topic that was never built lets you choose either way.
+- **Build both sides** (or **Rebuild both sides**) shows one half per side with its own progress bar and
+  current step, **Show every step** for the full list, and **Cancel**. Cancel stops at the next step; a side
+  whose new wiki was not finished keeps its previous wiki exactly as it was, and the message says which
+  side, if any, was already rebuilt. Other topics can be opened meanwhile.
 - **Errors** are shown as plain sentences: no key, a rejected key (401), OpenRouter's rate limit (429), no
   connection, a web search that found nothing (the free search service is rate limited; wait and retry, or
-  use a manual topic), a topic already compiling (here or from the command line), and cancelled.
-- Compile is off, with the reason shown, when the computer is offline or no API key is set. Adding and
-  removing sources works offline.
-- The compiler reads only the first 12,000 characters of a side's combined sources. The tab says so when
+  use your own files), a topic already building (here or from the command line), and cancelled.
+- Building is off, with the reason shown, when the computer is offline or no API key is set (then with
+  **Add a key in Settings**). Adding and removing files works offline.
+- The builder reads only the first 12,000 characters of a side's combined sources. The screen says so when
   a side's files add up to more; the behaviour is the same as the command line's.
 
-## Debates
+## Past debates
 
-The **Debates** tab of a topic runs `adversarial-wiki debate` from the app and writes the same files: a
+The **Past debates** screen runs `adversarial-wiki debate` from the app and writes the same files: a
 `debates/<question-slug>/output.md` in the CLI's format, plus the `state.json` beside it that makes the
 debate resumable.
 
-- **Ask** a question (up to 4,000 characters). The tab shows each step as it happens: retrieving the
-  relevant articles, Wiki A (Pro) arguing, Wiki B (Con) arguing, and surfacing the hidden assumptions.
-- **The result** is three panels, Wiki A, Wiki B and Hidden assumptions, plus the three clarifying
-  questions. Citations such as `[[productivity-gains]]` open that article in the Wiki tab.
-- **Answer** the questions to add a round; each round appends to `output.md` under `## Round N` and brings
-  three new questions. A debate takes at most 10 rounds, as on the command line.
+- **Ask both sides a question** (up to 4,000 characters). The screen shows each step as it happens: finding
+  the relevant pages, Side A making its case, Side B making its case, and finding what each side takes for
+  granted.
+- **The result** is Side A's and Side B's arguments on their tints, *What each side takes for granted*, and
+  three questions for you. Citations such as `[[productivity-gains]]` open that page in Both wikis.
+- **Send answer** adds a round; each round appends to `output.md` under `## Round N` and brings three new
+  questions. A debate takes at most 10 rounds, as on the command line.
 - **Stop** stops a running step; nothing is saved for that step, and `output.md` and `state.json` stay as
   they were. When no step is running, Stop (or typing `stop` or `exit` as the answer) ends the debate as the
   command line's loop does. A stopped debate stays saved.
-- **Past debates** lists the topic's debates, newest first. Opening one shows it again, and a debate with
+- **Your debates** lists the topic's debates, newest first. Opening one shows it again, and a debate with
   rounds left carries on from its last round, also after the app was closed and reopened, and also when it
   was started from the command line. A debate saved by an older version without `state.json` is shown read
-  only from its `output.md`.
+  only. **Ask a new question** clears the screen for a new one.
 - **Asking the same question again** starts a new debate in `<question-slug>-2` (then `-3`, ...); the
   earlier debate is never overwritten.
-- Debating is off, with the reason shown, until both wikis are compiled, and when the computer is offline
+- Debating is off, with the reason shown, until both wikis are built, and when the computer is offline
   or no API key is set. Past debates can be read offline. Errors are shown as plain sentences (rejected key,
   rate limit, no connection, topic busy).
 - The arguments appear when each model call ends; they are not streamed word by word in this version.
@@ -142,20 +182,27 @@ debate resumable.
 Debate text is model output over web pages and is rendered through the same sanitizer as wiki pages; see
 [SECURITY.md](SECURITY.md#debates).
 
-## Health
+## Check for issues
 
-The **Health** tab of a topic runs the same offline checks as `adversarial-wiki lint --topic <topic>` and
-shows the result per side: passed, or failed with the number of issues, and each issue in the command
-line's words and order (a missing or empty wiki, a missing `index.md`, a page `index.md` does not mention,
-a broken `[[wiki-link]]`, and in auto topics a `sources.json` problem or an article without its
-frontmatter). An issue about a page that exists has an **Open** button that shows that page in the Wiki
-tab, on its side; issues about a folder, a missing file or `sources.json` have none.
+The **Check for issues** screen runs the same offline checks as `adversarial-wiki lint --topic <topic>` and
+shows the result on each side's half: *No issues found*, or the number of issues and each issue in the
+command line's words and order (a missing or empty wiki, a missing `index.md`, a page `index.md` does not
+mention, a broken `[[wiki-link]]`, and in web-research topics a `sources.json` problem or an article without
+its frontmatter). An issue about a page that exists has a **Go to page** button that opens that page in Both
+wikis, on its side; issues about a folder, a missing file or `sources.json` have none.
 
-The check runs when the tab is opened, when another topic is opened while the tab is shown, and on
+The check runs when the screen is opened, when another topic is opened while the screen is shown, and on
 **Check again**. It makes no model or network call, so it works offline and with no API key set (the
-command line's `lint` needs no key either, as `.env.example` says). The sidebar dot
+command line's `lint` needs no key either, as `.env.example` says). The topic's line in Your topics
 follows the latest result. Issue text quotes wiki content and is shown as plain text only; see
 [SECURITY.md](SECURITY.md#health).
+
+## Your data
+
+The new screens change only the page. Topic folders, wiki pages, sources, `sources.json`, debates
+(`output.md`, `state.json`), settings and the stored key keep their formats, so **no data migration is
+needed**: a workspace made by an earlier version or by the command line opens as it is, and the command
+line can keep using it.
 
 ## Package
 
@@ -208,7 +255,7 @@ bundled Python runtime, and Windows 11 Smart App Control, when on, can block the
 | `src/main/` | Main process: window, `app://wiki` protocol, navigation and permission lock-down, IPC handlers, external-link confirmation, Python helper lifecycle, settings and encrypted key storage, topic library service, source copying and compile jobs (`compile-service.ts`), debate jobs and history (`debate-service.ts`), log file, CI self-check and helper smoke test |
 | `src/preload/` | Sandboxed preload that exposes `window.wiki` |
 | `src/shared/` | IPC, settings, topic, compile and debate contracts and validators shared by main, preload and renderer |
-| `src/renderer/` | Page, styles and renderer scripts (no Node access): `library.ts` (topic list, New topic dialog, Wiki tab), `split-view.ts` and `split-data.ts` (Both sides tab), `design-tokens.ts` (colors and contrast checks), `compile-screen.ts` (Sources and Compile tab), `debate-screen.ts` (Debates tab), `health-screen.ts` (Health tab), `wiki-markdown.ts` (markdown-it + DOMPurify rendering and link routing) |
+| `src/renderer/` | Page, styles and renderer scripts (no Node access): `renderer.ts` (start-up, header, Settings and first run), `library.ts` (start screen, topic list, topic screens and Both wikis), `split-view.ts` and `split-data.ts` (Both sides), `design-tokens.ts` (colors and contrast checks), `compile-screen.ts` (Sources and building), `debate-screen.ts` (Past debates), `health-screen.ts` (Check for issues), `wiki-markdown.ts` (markdown-it + DOMPurify rendering and link routing) |
 | `test/` | `node --test` suites; `test/fixtures/cli-topics/` holds topics laid out as the CLI writes them, including a hostile article (the Con side is stored as `con-side/`, since Git for Windows cannot check out a `con` folder, and tests copy it to the real layout) |
 | `scripts/` | esbuild bundling, fuse verification, the Python bundle build (`build_python_bundle.py`), installer build info and `SHA256SUMS` (`write-build-info.mjs`) and the installer smoke test (`windows-installer-smoke*.ps1`) |
 | `resources/python/` | Bundled Python runtime, generated by `npm run bundle:python` (not committed) |

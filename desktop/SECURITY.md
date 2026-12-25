@@ -74,7 +74,7 @@ forms, SVG and styles renders inert), `test/library.test.ts`, `test/renderer-boo
 
 ## Manual sources and compile
 
-The Sources and Compile tab copies files the owner drops (or picks) into `raw/<side>/`
+The Sources and building screen copies files the owner drops (or picks) into `raw/<side>/`
 (`src/main/compile-service.ts`):
 
 1. The path comes from the preload (`webUtils.getPathForFile`) or a main-process file dialog, never from
@@ -92,7 +92,7 @@ The Sources and Compile tab copies files the owner drops (or picks) into `raw/<s
 5. Refusals reach the page as a reason code from a fixed list; the page shows a fixed sentence for each.
 
 Prompt injection: `.url` sources and auto mode download untrusted web pages, and the model output built
-from them is shown in the Wiki tab. That text is rendered only through the sanitizer above, and compile
+from them is shown in Both wikis. That text is rendered only through the sanitizer above, and compile
 step text (which can quote fetched URLs) is written with `textContent`. Compiling is refused before any
 request when the OS reports no network or no key is set. Tests: `test/compile-service.test.ts` (folders,
 symlinks, junctions, wrong types, non-UTF-8, NUL, oversized and relative paths),
@@ -101,7 +101,7 @@ symlinks, junctions, wrong types, non-UTF-8, NUL, oversized and relative paths),
 
 ## Debates
 
-The Debates tab (`src/renderer/debate-screen.ts`, `src/main/debate-service.ts`) shows text that is model
+The Past debates screen (`src/renderer/debate-screen.ts`, `src/main/debate-service.ts`) shows text that is model
 output over wiki articles compiled from untrusted web pages, so it is a prompt-injection-to-XSS path:
 
 1. The arguments, the hidden assumptions, the clarifying questions and the whole `output.md` reach the page
@@ -110,7 +110,7 @@ output over wiki articles compiled from untrusted web pages, so it is a prompt-i
    model text cannot hide part of itself as frontmatter.
 2. The question, the owner's own answers, list entries, step text and messages are written with
    `textContent`.
-3. `[[wiki-links]]` in an argument resolve only against that side's page names and open in the Wiki tab;
+3. `[[wiki-links]]` in an argument resolve only against that side's page names and open in Both wikis;
    links in the assumptions and questions resolve to nothing. External links go through the confirmation
    in item 15.
 4. Only `stage` and `progress` helper events are forwarded to the window. `log` and `warning` events repeat
@@ -121,14 +121,14 @@ output over wiki articles compiled from untrusted web pages, so it is a prompt-i
 Tests: `test/debate-screen.test.ts` (scripts, event handlers, `javascript:`/`file:`/`data:`/custom-scheme
 and UNC links, images, iframes, styles, forms, traversal wiki links and a leading `---` block in every
 panel, the rounds, the history and `output.md` all render inert), `test/renderer-boot.test.ts` (the same in
-the real bundle, and a citation opening the Wiki tab), `test/wiki-markdown.test.ts` (`renderBody`),
+the real bundle, and a citation opening Both wikis), `test/wiki-markdown.test.ts` (`renderBody`),
 `test/debate-service.test.ts` and `test/debate-integration.test.ts` (no path or key in events or results).
 
 ## Both sides view
 
-The Both sides tab (`src/renderer/split-view.ts`, `src/renderer/split-data.ts`) is the first screen of a
+The Both sides screen (`src/renderer/split-view.ts`, `src/renderer/split-data.ts`) is the first screen of a
 topic. It adds no IPC channel and no new kind of request: it reads the same `wiki.read` pages and
-`debates.list`/`debates.get` replies as the Wiki and Debates tabs, and sends with the same
+`debates.list`/`debates.get` replies as Both wikis and Past debates, and sends with the same
 `debates.start`/`debates.answer`/`debates.stop` calls. The text it shows is model output over untrusted
 pages, so:
 
@@ -142,9 +142,9 @@ pages, so:
    the claim in place; links in the questions resolve to nothing.
 3. A claim page's frontmatter sources become links only when they parse as `http(s)` URLs, and open in the
    browser only after the confirmation in item 15; anything else is shown as text.
-4. Sending is refused before any request when the OS reports no network, no key is set, or the Debates tab
+4. Sending is refused before any request when the OS reports no network, no key is set, or the Past debates screen
    is running a step for the topic, and the screen says which. `stop` and `exit` are never sent as an
-   answer, as in the Debates tab.
+   answer, as in Past debates.
 5. The stylesheet loads nothing: no web fonts, `@import` or `url()`, so the CSP is unchanged.
 
 Tests: `test/split-view.test.ts` (scripts, event handlers, `javascript:`/`file:` links, images and markup in
@@ -155,18 +155,18 @@ debate and a citation opens the claim in place).
 
 ## Health
 
-The Health tab (`src/renderer/health-screen.ts`) shows the helper's `lint.run` result. An issue's text
+The Check for issues screen (`src/renderer/health-screen.ts`) shows the helper's `lint.run` result. An issue's text
 quotes wiki content (a broken link's text is whatever a model wrote), so:
 
-1. Issue texts are written with `textContent` only, never as HTML or markdown; nothing in the tab is a link
-   element. Each issue about a page has an **Open** button that calls the library's page opener, the same
+1. Issue texts are written with `textContent` only, never as HTML or markdown; nothing on the screen is a link
+   element. Each issue about a page has a **Go to page** button that calls the library's page opener, the same
    path as a `[[wiki-link]]`.
 2. Both the main process and the preload parse the reply (`parseLintStatus`): at most 10,000 issues per
    side, each text cut to 2,000 characters, a side passes exactly when it has no issues and the topic
    exactly when both sides do. An issue's page must be a page name `wiki.read` accepts (one portable `.md`
-   file name), or the issue is kept without its page; the tab also offers **Open** only for a page the topic
+   file name), or the issue is kept without its page; the screen also offers **Go to page** only for a page the topic
    lists for that side.
-3. Lint makes no model or network call. The tab never asks for the key or the network state, and the
+3. Lint makes no model or network call. The screen never asks for the key or the network state, and the
    helper's `lint.run` works with no key configured.
 
 Tests: `test/health-screen.test.ts` (markup in an issue stays text, every fixture topic's issues and
@@ -174,6 +174,18 @@ pages, no other channel is used), `test/topics-contract.test.ts` (traversal, res
 are dropped, oversized and inconsistent replies are refused), `test/renderer-boot.test.ts` (the real
 bundle with no key and hostile issue text), `test/health-integration.test.ts` (the real helper with no key
 matches the CLI).
+
+## Screens and navigation
+
+The start screen, topic screens, Settings and first run (issue #52) change only the page: no IPC
+channel, preload method, main-process handler or stored format was added or changed. The start screen
+calls the existing `topics.create(name, mode)` and, for web research, `compile.start` with the same
+optional stances the build screen already sent (checked against the same 2,000-character limit before
+any call). Topic names, side descriptions and debate text are still written with `textContent` or through
+the sanitizer above, the page stays under the same strict CSP (no inline style or script), and every
+visible control is wired; `test/index-html.test.ts` checks that element ids are unique and every label
+names a form field, and `test/start-and-settings.test.ts` drives the start screen, first run and Settings
+on the real bundle with made-up keys only.
 
 ## Bundled Python helper
 
