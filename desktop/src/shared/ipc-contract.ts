@@ -6,11 +6,18 @@
  */
 
 /** Bumped whenever a channel, argument or result shape changes. */
-export const IPC_CONTRACT_VERSION = 1;
+export const IPC_CONTRACT_VERSION = 2;
 
 export const IPC_CHANNELS = Object.freeze({
   appGetInfo: 'app:get-info',
+  appOpenLogs: 'app:open-logs',
   shellOpenExternal: 'shell:open-external',
+  settingsGet: 'settings:get',
+  settingsSetApiKey: 'settings:set-api-key',
+  settingsRemoveApiKey: 'settings:remove-api-key',
+  settingsTestApiKey: 'settings:test-api-key',
+  settingsChooseWorkspace: 'settings:choose-workspace',
+  settingsSetModel: 'settings:set-model',
 } as const);
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
@@ -41,6 +48,11 @@ export interface AppInfo {
 
 export interface OpenExternalResult {
   /** False when the URL was refused or the user cancelled the confirmation. */
+  readonly opened: boolean;
+}
+
+/** Result of `app:open-logs`: whether the OS opened the logs folder. */
+export interface OpenLogsResult {
   readonly opened: boolean;
 }
 
@@ -124,6 +136,13 @@ export function parseAppInfo(value: unknown): AppInfo {
 export function parseOpenExternalResult(value: unknown): OpenExternalResult {
   if (!isRecord(value) || typeof value['opened'] !== 'boolean') {
     throw new IpcValidationError('Malformed open-external result');
+  }
+  return Object.freeze({ opened: value['opened'] });
+}
+
+export function parseOpenLogsResult(value: unknown): OpenLogsResult {
+  if (!isRecord(value) || typeof value['opened'] !== 'boolean') {
+    throw new IpcValidationError('Malformed open-logs result');
   }
   return Object.freeze({ opened: value['opened'] });
 }

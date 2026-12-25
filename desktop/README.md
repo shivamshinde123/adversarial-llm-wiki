@@ -2,8 +2,8 @@
 
 The Windows desktop shell for Adversarial Wiki, built with Electron 45, TypeScript and esbuild, and packaged
 with electron-builder as an unsigned, per-user x64 NSIS installer. The app ships its own Python runtime and
-runs the core library as a helper process, so users need no installed Python. The screens arrive in later
-issues. The command-line tool in the repository root is unchanged and does not need this package.
+runs the core library as a helper process, so users need no installed Python. The command-line tool in the
+repository root is unchanged and does not need this package.
 
 Security decisions and the Electron checklist status are in [SECURITY.md](SECURITY.md).
 
@@ -42,6 +42,19 @@ ADVERSARIAL_WIKI_DEV_PYTHON="$PWD/../.venv/bin/python" npm start
 The main process starts the helper at launch, restarts it with backoff if it crashes, and stops it on quit.
 See [SECURITY.md](SECURITY.md#bundled-python-helper) for how it is isolated and how the API key reaches it.
 
+## Settings and first run
+
+On first launch the app asks where topics live: the default `Documents\Adversarial Wiki` (created with a
+`topics` folder inside), or any folder the owner picks. Picking a folder named `topics`, such as the
+`topics` folder of a command-line checkout, opens it as it is; any other folder gets a `topics` folder
+inside. Then it offers to take the Anthropic API key, which can be skipped: browsing works without one.
+
+Settings can set, replace, remove and test the key, change the workspace (the running helper is re-pointed
+without a restart), override the model (default `claude-opus-4-6`), show the version and open the log
+folder. The key is encrypted with Electron's `safeStorage` and never returned to the page; see
+[SECURITY.md](SECURITY.md#api-key-storage). Non-secret settings are in `<userData>/settings.json` and the
+main-process log is `<logs>/main.log`.
+
 ## Package
 
 ```bash
@@ -56,9 +69,9 @@ Set `CSC_IDENTITY_AUTO_DISCOVERY=false` so electron-builder never looks for a si
 
 | Path | Contents |
 |---|---|
-| `src/main/` | Main process: window, `app://wiki` protocol, navigation and permission lock-down, IPC handlers, external-link confirmation, Python helper lifecycle, CI self-check and helper smoke test |
+| `src/main/` | Main process: window, `app://wiki` protocol, navigation and permission lock-down, IPC handlers, external-link confirmation, Python helper lifecycle, settings and encrypted key storage, log file, CI self-check and helper smoke test |
 | `src/preload/` | Sandboxed preload that exposes `window.wiki` |
-| `src/shared/` | IPC contract and validators shared by main and preload |
+| `src/shared/` | IPC and settings contracts and validators shared by main, preload and renderer |
 | `src/renderer/` | Page, styles and renderer script (no Node access) |
 | `test/` | `node --test` suites |
 | `scripts/` | esbuild bundling, fuse verification and the Python bundle build (`build_python_bundle.py`) |

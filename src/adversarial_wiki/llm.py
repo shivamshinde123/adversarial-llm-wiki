@@ -31,6 +31,8 @@ MODEL = DEFAULT_MODEL
 MODEL_ENV_VAR = "ADVERSARIAL_WIKI_MODEL"
 API_KEY_ENV_VAR = "ANTHROPIC_API_KEY"
 MAX_TOKENS = 8096
+#: Seconds :func:`check_key` waits for Anthropic before giving up.
+KEY_CHECK_TIMEOUT = 15.0
 
 logger = logging.getLogger(__name__)
 
@@ -156,3 +158,22 @@ def call(
     text = "".join(text_blocks)
     logger.debug("LLM response chars=%d blocks=%d", len(text), len(message.content))
     return text
+
+
+def check_key(timeout: float = KEY_CHECK_TIMEOUT) -> None:
+    """Check the configured API key with one cheap request (list one model).
+
+    No tokens are generated and nothing is billed. The request is not
+    retried, so a bad key or a dead connection is reported quickly.
+
+    Raises:
+        MissingApiKey: If no API key is available.
+        LLMError: If Anthropic rejects the key or cannot be reached; the
+            ``anthropic`` exception is the ``__cause__``.
+    """
+    client = get_client()
+    try:
+        client.with_options(timeout=timeout, max_retries=0).models.list(limit=1)
+    except anthropic.APIError as e:
+        raise LLMError(f"Anthropic API request failed: {e}") from e
+    logger.debug("API key check passed")

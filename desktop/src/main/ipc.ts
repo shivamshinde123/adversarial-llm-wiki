@@ -4,7 +4,9 @@
  *
  * Every handler first checks the sender (known window, main frame, bundled
  * `app://wiki` origin), then validates every argument. A refused request gets
- * one generic error; the reason is reported only to the main-process log.
+ * one generic error, and so does a handler that fails: the renderer never
+ * sees a stack trace, a filesystem path, credential-store details or upstream
+ * error text. The detail goes to the main-process log only.
  */
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import {
@@ -15,16 +17,35 @@ import {
   type AppInfo,
   type IpcChannel,
   type OpenExternalResult,
+  type OpenLogsResult,
 } from '../shared/ipc-contract.ts';
+import {
+  parseChooseWorkspaceArgs,
+  parseSetApiKeyArgs,
+  parseSetModelArgs,
+  type KeyTestResult,
+  type SettingsView,
+  type WorkspaceChoice,
+  type WorkspaceChoiceResult,
+} from '../shared/settings-contract.ts';
 import { isTrustedIpcSender, type IpcSenderInfo } from './policy.ts';
 
 /** The only error text the renderer sees when the main process refuses a request. */
 export const IPC_REJECTED_MESSAGE = 'IPC request rejected';
+/** The only error text the renderer sees when a handler fails. */
+export const IPC_FAILED_MESSAGE = 'The request could not be completed';
 
 export class IpcRejectedError extends Error {
   constructor() {
     super(IPC_REJECTED_MESSAGE);
     this.name = 'IpcRejectedError';
+  }
+}
+
+export class IpcFailedError extends Error {
+  constructor() {
+    super(IPC_FAILED_MESSAGE);
+    this.name = 'IpcFailedError';
   }
 }
 
@@ -36,13 +57,28 @@ export interface InvokeEventLike {
 
 export type IpcHandler = (event: InvokeEventLike, ...args: unknown[]) => Promise<unknown>;
 
+/** What the settings handlers call; `SettingsService` implements it. */
+export interface SettingsHandlers {
+  view(): Promise<SettingsView>;
+  setApiKey(key: string): Promise<SettingsView>;
+  removeApiKey(): Promise<SettingsView>;
+  testApiKey(): Promise<KeyTestResult>;
+  chooseWorkspace(choice: WorkspaceChoice): Promise<WorkspaceChoiceResult>;
+  setModel(model: string | null): Promise<SettingsView>;
+}
+
 export interface IpcDependencies {
   readonly getAppInfo: () => AppInfo;
   /** Validates, confirms with the user, then opens; resolves whether it opened. */
   readonly openExternal: (url: string) => Promise<boolean>;
+  /** Opens the logs folder in the file manager; resolves whether it opened. */
+  readonly openLogs: () => Promise<boolean>;
+  readonly settings: SettingsHandlers;
   /** WebContents IDs of windows the shell created for the bundled renderer. */
   readonly trustedWebContentsIds: ReadonlySet<number>;
   readonly onRejected?: (channel: IpcChannel, reason: string) => void;
+  /** A handler failed; the error stays in the main process. */
+  readonly onFailed?: (channel: IpcChannel, error: unknown) => void;
 }
 
 export function describeSender(event: InvokeEventLike): IpcSenderInfo {
@@ -70,17 +106,30 @@ export function createIpcHandlers(deps: IpcDependencies): ReadonlyMap<IpcChannel
           deps.onRejected?.(channel, error.message);
           throw new IpcRejectedError();
         }
-        throw error;
+        try {
+          deps.onFailed?.(channel, error);
+        } catch {
+          // Logging must not change what the renderer sees.
+        }
+        throw new IpcFailedError();
       }
     };
 
+  const noArgs =
+    <T>(run: () => T) =>
+    (args: readonly unknown[]): T => {
+      parseNoArgs(args);
+      return run();
+    };
+
   return new Map<IpcChannel, IpcHandler>([
+    [IPC_CHANNELS.appGetInfo, guard(IPC_CHANNELS.appGetInfo, noArgs(() => deps.getAppInfo()))],
     [
-      IPC_CHANNELS.appGetInfo,
-      guard(IPC_CHANNELS.appGetInfo, (args) => {
-        parseNoArgs(args);
-        return deps.getAppInfo();
-      }),
+      IPC_CHANNELS.appOpenLogs,
+      guard(
+        IPC_CHANNELS.appOpenLogs,
+        noArgs(async (): Promise<OpenLogsResult> => ({ opened: await deps.openLogs() })),
+      ),
     ],
     [
       IPC_CHANNELS.shellOpenExternal,
@@ -88,6 +137,29 @@ export function createIpcHandlers(deps: IpcDependencies): ReadonlyMap<IpcChannel
         const url = parseOpenExternalArgs(args);
         return { opened: await deps.openExternal(url) };
       }),
+    ],
+    [IPC_CHANNELS.settingsGet, guard(IPC_CHANNELS.settingsGet, noArgs(() => deps.settings.view()))],
+    [
+      IPC_CHANNELS.settingsSetApiKey,
+      guard(IPC_CHANNELS.settingsSetApiKey, (args) => deps.settings.setApiKey(parseSetApiKeyArgs(args))),
+    ],
+    [
+      IPC_CHANNELS.settingsRemoveApiKey,
+      guard(IPC_CHANNELS.settingsRemoveApiKey, noArgs(() => deps.settings.removeApiKey())),
+    ],
+    [
+      IPC_CHANNELS.settingsTestApiKey,
+      guard(IPC_CHANNELS.settingsTestApiKey, noArgs(() => deps.settings.testApiKey())),
+    ],
+    [
+      IPC_CHANNELS.settingsChooseWorkspace,
+      guard(IPC_CHANNELS.settingsChooseWorkspace, (args) =>
+        deps.settings.chooseWorkspace(parseChooseWorkspaceArgs(args)),
+      ),
+    ],
+    [
+      IPC_CHANNELS.settingsSetModel,
+      guard(IPC_CHANNELS.settingsSetModel, (args) => deps.settings.setModel(parseSetModelArgs(args))),
     ],
   ]);
 }

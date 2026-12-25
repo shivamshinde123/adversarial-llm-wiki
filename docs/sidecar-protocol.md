@@ -146,6 +146,25 @@ resets one to its default. Everything is checked before anything changes.
 loaded, is removed at start-up. The desktop app always supplies the key
 through `configure`.
 
+### `key.check`
+
+Checks the configured API key with one cheap request: it lists one model
+(`models.list` with `limit=1`), so no tokens are generated and nothing is
+billed. The request waits at most 15 seconds and is not retried. It is
+answered from a worker thread, so other requests are answered meanwhile, but
+it is not a job: it sends no events and cannot be cancelled. The Settings
+screen's "Test key" button uses it.
+
+- **Params:** none.
+- **Result:** `{"valid": true, "model": "<effective model>"}`
+- **Errors:**
+  - `missing_api_key`: no key is configured (answered at once; nothing is sent).
+  - `invalid_api_key`: Anthropic rejected the key (HTTP 401).
+  - `rate_limited`, `network_error` (`data.timeout` is true for a timeout),
+    `llm_error` (any other failure, with `data.status` when there is one).
+  - `shutting_down`, `invalid_params`.
+- In fake mode (`--fake`) every well-formed key is valid and nothing is sent.
+
 ### `topics.list`
 
 - **Params:** none.
@@ -395,5 +414,3 @@ ignore fields they do not know.
   `wiki.read`, or have the main process read files under the topics folder.
 - **Streaming argument text:** debate arguments are not streamed token by
   token. Optional for issue I.
-- **Checking the key:** there is no `models.list`-style key check. The
-  settings screen (issue F) may add one.

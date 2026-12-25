@@ -11,10 +11,23 @@ import {
   parseAppInfo,
   parseExternalUrl,
   parseOpenExternalResult,
+  parseOpenLogsResult,
   type AppInfo,
   type IpcChannel,
   type OpenExternalResult,
+  type OpenLogsResult,
 } from './ipc-contract.ts';
+import {
+  normalizeApiKey,
+  normalizeModel,
+  parseKeyTestResult,
+  parseSettingsView,
+  parseWorkspaceChoiceResult,
+  type KeyTestResult,
+  type SettingsView,
+  type WorkspaceChoice,
+  type WorkspaceChoiceResult,
+} from './settings-contract.ts';
 
 export const API_GLOBAL_NAME = 'wiki';
 
@@ -22,6 +35,8 @@ export interface WikiApi {
   readonly app: {
     /** Name, version and runtime facts about the desktop shell. */
     readonly getInfo: () => Promise<AppInfo>;
+    /** Opens the folder with the app's log files. */
+    readonly openLogs: () => Promise<OpenLogsResult>;
   };
   readonly shell: {
     /**
@@ -29,6 +44,19 @@ export interface WikiApi {
      * The main process shows the URL and asks the user to confirm first.
      */
     readonly openExternal: (url: string) => Promise<OpenExternalResult>;
+  };
+  readonly settings: {
+    /** Current settings. Says whether a key is set, never what it is. */
+    readonly get: () => Promise<SettingsView>;
+    /** Sends a key typed by the owner to the main process, which encrypts it. */
+    readonly setApiKey: (key: string) => Promise<SettingsView>;
+    readonly removeApiKey: () => Promise<SettingsView>;
+    /** Checks the saved key with one cheap Anthropic request. */
+    readonly testApiKey: () => Promise<KeyTestResult>;
+    /** Uses the default workspace, or lets the owner pick a folder in a dialog the main process shows. */
+    readonly chooseWorkspace: (choice: WorkspaceChoice) => Promise<WorkspaceChoiceResult>;
+    /** Sets the model id; null or '' goes back to the default. */
+    readonly setModel: (model: string | null) => Promise<SettingsView>;
   };
 }
 
@@ -38,6 +66,7 @@ export function createRendererApi(invoke: Invoke): WikiApi {
   return Object.freeze({
     app: Object.freeze({
       getInfo: async (): Promise<AppInfo> => parseAppInfo(await invoke(IPC_CHANNELS.appGetInfo)),
+      openLogs: async (): Promise<OpenLogsResult> => parseOpenLogsResult(await invoke(IPC_CHANNELS.appOpenLogs)),
     }),
     shell: Object.freeze({
       openExternal: async (url: string): Promise<OpenExternalResult> => {
@@ -46,6 +75,32 @@ export function createRendererApi(invoke: Invoke): WikiApi {
           throw new IpcValidationError('Only http and https links can be opened');
         }
         return parseOpenExternalResult(await invoke(IPC_CHANNELS.shellOpenExternal, url));
+      },
+    }),
+    settings: Object.freeze({
+      get: async (): Promise<SettingsView> => parseSettingsView(await invoke(IPC_CHANNELS.settingsGet)),
+      setApiKey: async (key: string): Promise<SettingsView> => {
+        const normalized = normalizeApiKey(key);
+        if (normalized === null) {
+          throw new IpcValidationError('An Anthropic API key is 20 to 512 letters, digits, "-" or "_"');
+        }
+        return parseSettingsView(await invoke(IPC_CHANNELS.settingsSetApiKey, normalized));
+      },
+      removeApiKey: async (): Promise<SettingsView> =>
+        parseSettingsView(await invoke(IPC_CHANNELS.settingsRemoveApiKey)),
+      testApiKey: async (): Promise<KeyTestResult> => parseKeyTestResult(await invoke(IPC_CHANNELS.settingsTestApiKey)),
+      chooseWorkspace: async (choice: WorkspaceChoice): Promise<WorkspaceChoiceResult> => {
+        if (choice !== 'default' && choice !== 'browse') {
+          throw new IpcValidationError("Expected 'default' or 'browse'");
+        }
+        return parseWorkspaceChoiceResult(await invoke(IPC_CHANNELS.settingsChooseWorkspace, choice));
+      },
+      setModel: async (model: string | null): Promise<SettingsView> => {
+        const normalized = normalizeModel(model);
+        if (normalized === null) {
+          throw new IpcValidationError('A model id is letters, digits and . _ : @ -, up to 128 characters');
+        }
+        return parseSettingsView(await invoke(IPC_CHANNELS.settingsSetModel, normalized === '' ? null : normalized));
       },
     }),
   });

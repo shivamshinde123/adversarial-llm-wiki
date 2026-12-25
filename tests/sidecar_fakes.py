@@ -6,6 +6,8 @@ and drive the real server over its pipes. Nothing here touches the network:
 - ``anthropic.Anthropic`` is replaced by a client whose ``messages.stream``
   answers from canned text chosen by the system prompt, so the real
   ``llm.call`` (key handling, streaming, cancellation, error wrapping) runs.
+  Its ``models.list`` (used by ``key.check``) fails the same way as
+  ``messages.stream`` in each ``FAKE_LLM_MODE``.
 - ``ddgs.DDGS`` and ``trafilatura.fetch_url`` / ``extract`` return canned
   results.
 
@@ -14,8 +16,9 @@ Behaviour is chosen with environment variables:
 ``FAKE_LLM_MODE``
     ``ok`` (default), ``auth`` (401 whose message contains the key),
     ``rate`` (429 with retry-after 7), ``network`` (connection error whose
-    message contains the key) or ``server`` (500 whose message contains the
-    key, which reaches the client as an ``llm_error`` message).
+    message contains the key), ``timeout`` (request timed out) or ``server``
+    (500 whose message contains the key, which reaches the client as an
+    ``llm_error`` message).
 ``FAKE_LLM_DELAY``
     Seconds each LLM call takes (streamed in small steps, so a cancel lands
     mid-call too). Default 0.
@@ -27,7 +30,8 @@ Behaviour is chosen with environment variables:
     protocol stream and the key is redacted from the log.
 ``FAKE_RECORD``
     Path of a file that gets one JSON line per LLM call: the model and the
-    SHA-256 of the API key the client was built with.
+    SHA-256 of the API key the client was built with. ``models.list`` calls
+    record their parameters and client options instead of the model.
 """
 
 from __future__ import annotations
@@ -87,6 +91,31 @@ def install() -> None:
                 content=[SimpleNamespace(type="text", text=self._text)], stop_reason="end_turn",
             )
 
+    def _fail(key: str) -> None:
+        """Raise the error ``FAKE_LLM_MODE`` asks for; return in ``ok`` mode."""
+        if mode == "auth":
+            raise anthropic.AuthenticationError(
+                f"invalid x-api-key: {key}",
+                response=httpx.Response(401, request=request), body=None,
+            )
+        if mode == "rate":
+            raise anthropic.RateLimitError(
+                "rate_limit_error",
+                response=httpx.Response(429, request=request, headers={"retry-after": "7"}),
+                body=None,
+            )
+        if mode == "network":
+            raise anthropic.APIConnectionError(
+                message=f"connection reset while sending key {key}", request=request,
+            )
+        if mode == "timeout":
+            raise anthropic.APITimeoutError(request=request)
+        if mode == "server":
+            raise anthropic.InternalServerError(
+                f"upstream failure for key {key}",
+                response=httpx.Response(500, request=request), body=None,
+            )
+
     class FakeMessages:
         def __init__(self, api_key: str) -> None:
             self._key = api_key
@@ -96,31 +125,34 @@ def install() -> None:
             if stray:
                 print(f"stray print from a library: {self._key}")
                 os.write(1, b"stray write to fd 1\n")
-            if mode == "auth":
-                raise anthropic.AuthenticationError(
-                    f"invalid x-api-key: {self._key}",
-                    response=httpx.Response(401, request=request), body=None,
-                )
-            if mode == "rate":
-                raise anthropic.RateLimitError(
-                    "rate_limit_error",
-                    response=httpx.Response(429, request=request, headers={"retry-after": "7"}),
-                    body=None,
-                )
-            if mode == "network":
-                raise anthropic.APIConnectionError(
-                    message=f"connection reset while sending key {self._key}", request=request,
-                )
-            if mode == "server":
-                raise anthropic.InternalServerError(
-                    f"upstream failure for key {self._key}",
-                    response=httpx.Response(500, request=request), body=None,
-                )
+            _fail(self._key)
             return FakeStream(_respond(system, messages[0]["content"]))
 
+    class FakeModels:
+        def __init__(self, api_key: str, options: dict) -> None:
+            self._key = api_key
+            self._options = options
+
+        def list(self, **kwargs: object) -> SimpleNamespace:
+            _record({
+                "method": "models.list",
+                "params": kwargs,
+                "options": self._options,
+                "key_sha256": hashlib.sha256(self._key.encode()).hexdigest(),
+            })
+            if stray:
+                print(f"stray print from a library: {self._key}")
+            _fail(self._key)
+            return SimpleNamespace(data=[SimpleNamespace(id="claude-opus-4-6")])
+
     class FakeAnthropic:
-        def __init__(self, *, api_key: str, **_kwargs: object) -> None:
+        def __init__(self, *, api_key: str, _options: dict | None = None, **_kwargs: object) -> None:
+            self._key = api_key
             self.messages = FakeMessages(api_key)
+            self.models = FakeModels(api_key, _options or {})
+
+        def with_options(self, **options: object) -> FakeAnthropic:
+            return FakeAnthropic(api_key=self._key, _options=options)
 
     class FakeDDGS:
         def __enter__(self) -> FakeDDGS:

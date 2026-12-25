@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { IPC_CHANNELS, type AppInfo, type IpcChannel } from '../src/shared/ipc-contract.ts';
+import { DEFAULT_MODEL, type SettingsView } from '../src/shared/settings-contract.ts';
 import {
+  IPC_FAILED_MESSAGE,
   IPC_REJECTED_MESSAGE,
+  IpcFailedError,
   IpcRejectedError,
   createIpcHandlers,
   registerIpcHandlers,
   type InvokeEventLike,
+  type SettingsHandlers,
 } from '../src/main/ipc.ts';
 
 const TRUSTED_ID = 7;
@@ -17,8 +21,40 @@ const APP_INFO: AppInfo = {
   platform: 'win32',
   arch: 'x64',
   packaged: true,
-  ipcContractVersion: 1,
+  ipcContractVersion: 2,
 };
+
+const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+
+const VIEW: SettingsView = {
+  apiKey: { configured: false },
+  storage: { persistent: true, warning: null },
+  workspace: { path: null, topicsDir: null, defaultPath: 'C:\\Users\\owner\\Documents\\Adversarial Wiki' },
+  model: { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL },
+  firstRun: true,
+  appVersion: '0.1.0',
+};
+
+/** Records every call; `fail` makes every method throw an error full of detail. */
+function fakeSettings(calls: Array<[string, unknown]>, fail = false): SettingsHandlers {
+  const detail = () =>
+    Object.assign(new Error(`EPERM: operation not permitted, open 'C:\\Users\\owner\\AppData\\api-key.bin' (DPAPI) ${KEY}`), {
+      code: 'EPERM',
+    });
+  const run = async <T>(name: string, arg: unknown, value: T): Promise<T> => {
+    calls.push([name, arg]);
+    if (fail) throw detail();
+    return value;
+  };
+  return {
+    view: () => run('view', undefined, VIEW),
+    setApiKey: (key) => run('setApiKey', key, { ...VIEW, apiKey: { configured: true } }),
+    removeApiKey: () => run('removeApiKey', undefined, VIEW),
+    testApiKey: () => run('testApiKey', undefined, { outcome: 'valid' as const, message: 'ok' }),
+    chooseWorkspace: (choice) => run('chooseWorkspace', choice, { changed: true, settings: VIEW }),
+    setModel: (model) => run('setModel', model, VIEW),
+  };
+}
 
 interface FrameSpec {
   readonly url: string;
@@ -31,20 +67,30 @@ function event(options: { id?: number; frame?: FrameSpec | null; subFrame?: bool
   return { sender: { id: options.id ?? TRUSTED_ID, mainFrame }, senderFrame: frame };
 }
 
-function setup() {
+function setup(options: { fail?: boolean } = {}) {
   const rejected: Array<{ channel: IpcChannel; reason: string }> = [];
+  const failed: Array<{ channel: IpcChannel; error: unknown }> = [];
   const opened: string[] = [];
+  const settingsCalls: Array<[string, unknown]> = [];
+  let logsOpened = 0;
   const handlers = createIpcHandlers({
     getAppInfo: () => APP_INFO,
     openExternal: async (url) => {
       opened.push(url);
       return true;
     },
+    openLogs: async () => {
+      logsOpened += 1;
+      if (options.fail) throw new Error('ENOENT: C:\\Users\\owner\\AppData\\Roaming\\logs');
+      return true;
+    },
+    settings: fakeSettings(settingsCalls, options.fail),
     trustedWebContentsIds: new Set([TRUSTED_ID]),
     onRejected: (channel, reason) => rejected.push({ channel, reason }),
+    onFailed: (channel, error) => failed.push({ channel, error }),
   });
   const call = (channel: IpcChannel, e: InvokeEventLike, ...args: unknown[]) => handlers.get(channel)!(e, ...args);
-  return { handlers, call, rejected, opened };
+  return { handlers, call, rejected, failed, opened, settingsCalls, logsOpened: () => logsOpened };
 }
 
 const isRejection = (error: unknown) =>
@@ -79,11 +125,13 @@ describe('IPC sender origin checks', () => {
 
   for (const [name, e] of untrusted) {
     it(`rejects IPC from an unexpected origin: ${name}`, async () => {
-      const { call, rejected, opened } = setup();
+      const { call, rejected, opened, settingsCalls, logsOpened } = setup();
       for (const channel of Object.values(IPC_CHANNELS)) {
         await assert.rejects(call(channel, e, 'https://example.com/'), isRejection);
       }
       assert.equal(opened.length, 0);
+      assert.deepEqual(settingsCalls, []);
+      assert.equal(logsOpened(), 0);
       assert.deepEqual(
         rejected.map((r) => r.reason),
         Object.values(IPC_CHANNELS).map(() => 'untrusted sender'),
@@ -116,5 +164,109 @@ describe('IPC parameter validation', () => {
       assert.equal(error.message.includes('secret'), false);
       return true;
     });
+  });
+});
+
+describe('settings IPC', () => {
+  it('passes validated arguments through', async () => {
+    const { call, settingsCalls } = setup();
+    await call(IPC_CHANNELS.settingsGet, event());
+    await call(IPC_CHANNELS.settingsSetApiKey, event(), `  ${KEY}\n`);
+    await call(IPC_CHANNELS.settingsRemoveApiKey, event());
+    await call(IPC_CHANNELS.settingsTestApiKey, event());
+    await call(IPC_CHANNELS.settingsChooseWorkspace, event(), 'default');
+    await call(IPC_CHANNELS.settingsChooseWorkspace, event(), 'browse');
+    await call(IPC_CHANNELS.settingsSetModel, event(), 'claude-sonnet-4-5');
+    await call(IPC_CHANNELS.settingsSetModel, event(), null);
+    await call(IPC_CHANNELS.settingsSetModel, event(), '  ');
+    assert.deepEqual(settingsCalls, [
+      ['view', undefined],
+      ['setApiKey', KEY],
+      ['removeApiKey', undefined],
+      ['testApiKey', undefined],
+      ['chooseWorkspace', 'default'],
+      ['chooseWorkspace', 'browse'],
+      ['setModel', 'claude-sonnet-4-5'],
+      ['setModel', null],
+      ['setModel', null],
+    ]);
+  });
+
+  it('refuses malformed arguments without echoing them', async () => {
+    const { call, rejected, settingsCalls } = setup();
+    const bad: Array<[IpcChannel, unknown[]]> = [
+      [IPC_CHANNELS.settingsGet, ['extra']],
+      [IPC_CHANNELS.settingsSetApiKey, []],
+      [IPC_CHANNELS.settingsSetApiKey, [`${KEY} with spaces`]],
+      [IPC_CHANNELS.settingsSetApiKey, ['short']],
+      [IPC_CHANNELS.settingsSetApiKey, [{ key: KEY }]],
+      [IPC_CHANNELS.settingsSetApiKey, [KEY, KEY]],
+      [IPC_CHANNELS.settingsRemoveApiKey, [KEY]],
+      [IPC_CHANNELS.settingsTestApiKey, [KEY]],
+      [IPC_CHANNELS.settingsChooseWorkspace, ['C:\\Windows']],
+      [IPC_CHANNELS.settingsChooseWorkspace, []],
+      [IPC_CHANNELS.settingsSetModel, ['model with spaces']],
+      [IPC_CHANNELS.settingsSetModel, [42]],
+      [IPC_CHANNELS.settingsSetModel, []],
+      [IPC_CHANNELS.appOpenLogs, ['C:\\Windows']],
+    ];
+    for (const [channel, args] of bad) {
+      await assert.rejects(call(channel, event(), ...args), isRejection, `${channel} ${JSON.stringify(args)}`);
+    }
+    assert.deepEqual(settingsCalls, []);
+    assert.equal(rejected.length, bad.length);
+    assert.equal(rejected.some((r) => r.reason.includes(KEY)), false, 'rejection reasons never hold the key');
+  });
+
+  it('a failing handler gives the renderer one generic error and keeps the detail in main', async () => {
+    const { call, failed, rejected } = setup({ fail: true });
+    const calls: Array<[IpcChannel, unknown[]]> = [
+      [IPC_CHANNELS.settingsGet, []],
+      [IPC_CHANNELS.settingsSetApiKey, [KEY]],
+      [IPC_CHANNELS.settingsRemoveApiKey, []],
+      [IPC_CHANNELS.settingsTestApiKey, []],
+      [IPC_CHANNELS.settingsChooseWorkspace, ['browse']],
+      [IPC_CHANNELS.settingsSetModel, ['claude-x']],
+      [IPC_CHANNELS.appOpenLogs, []],
+    ];
+    for (const [channel, args] of calls) {
+      await assert.rejects(call(channel, event(), ...args), (error: Error) => {
+        assert.ok(error instanceof IpcFailedError);
+        assert.equal(error.message, IPC_FAILED_MESSAGE);
+        assert.deepEqual(Object.keys(error), ['name'], 'no extra fields such as code or path');
+        for (const leak of ['Users', 'AppData', 'DPAPI', 'EPERM', 'ENOENT', KEY, 'at ']) {
+          assert.equal(error.message.includes(leak), false, leak);
+        }
+        return true;
+      });
+    }
+    assert.equal(rejected.length, 0);
+    assert.deepEqual(
+      failed.map((f) => f.channel),
+      calls.map(([channel]) => channel),
+    );
+    assert.ok(failed.every((f) => f.error instanceof Error && f.error.message.length > 0), 'main keeps the detail');
+  });
+
+  it('a throwing failure logger does not change the generic error', async () => {
+    const handlers = createIpcHandlers({
+      getAppInfo: () => APP_INFO,
+      openExternal: async () => true,
+      openLogs: async () => {
+        throw new Error('detail');
+      },
+      settings: fakeSettings([], true),
+      trustedWebContentsIds: new Set([TRUSTED_ID]),
+      onFailed: () => {
+        throw new Error('logger broke');
+      },
+    });
+    await assert.rejects(handlers.get(IPC_CHANNELS.appOpenLogs)!(event()), IpcFailedError);
+  });
+
+  it('app:open-logs reports whether the folder opened', async () => {
+    const { call, logsOpened } = setup();
+    assert.deepEqual(await call(IPC_CHANNELS.appOpenLogs, event()), { opened: true });
+    assert.equal(logsOpened(), 1);
   });
 });

@@ -5,8 +5,10 @@ serves. The real server, core library and ``llm.call`` then run unchanged,
 but nothing leaves the machine:
 
 - ``anthropic.Anthropic`` is replaced by a client whose ``messages.stream``
-  returns canned text chosen by the system prompt. No request is sent, so
-  any well-formed key given to ``configure`` works and nothing is billed.
+  returns canned text chosen by the system prompt, and whose
+  ``models.list`` (used by ``key.check``) returns an empty page. No request
+  is sent, so any well-formed key given to ``configure`` works and nothing is
+  billed.
 - ``ddgs.DDGS`` returns one made-up ``https://example.test/...`` result per
   query, and ``trafilatura.fetch_url`` / ``extract`` return canned text
   without opening a connection.
@@ -115,9 +117,17 @@ def install(delay: float = 0.0) -> None:
         def stream(self, *, model, max_tokens, system, messages, **_kwargs):
             return FakeStream(respond(system, messages[0]["content"]), delay)
 
+    class FakeModels:
+        def list(self, **_kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(data=[])
+
     class FakeAnthropic:
         def __init__(self, *, api_key: str, **_kwargs: object) -> None:
             self.messages = FakeMessages()
+            self.models = FakeModels()
+
+        def with_options(self, **_kwargs: object) -> FakeAnthropic:
+            return self
 
     class FakeDDGS:
         def __init__(self, *_args: object, **_kwargs: object) -> None:
