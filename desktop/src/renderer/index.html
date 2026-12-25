@@ -16,256 +16,304 @@
       <p class="brand" id="app-title">Adversarial Wiki</p>
       <p class="status" id="status" role="status">Starting…</p>
       <nav class="topbar-actions" aria-label="App">
+        <button id="header-library" type="button" hidden>All topics</button>
         <button id="header-rebuild" type="button" hidden>Rebuild</button>
         <button id="open-settings" type="button" hidden>Settings</button>
       </nav>
     </header>
 
     <div class="library" id="home-view" hidden>
-      <nav class="sidebar" aria-labelledby="topics-title">
-        <div class="sidebar-head">
-          <h2 id="topics-title">Topics</h2>
-          <button id="topics-refresh" type="button" class="icon-button" title="Reload the topic list" aria-label="Reload the topic list">↻</button>
-        </div>
-        <button id="new-topic" type="button" class="primary new-topic">+ New topic</button>
-        <p class="message" id="topics-status" role="status"></p>
-        <button id="topics-retry" type="button" hidden>Try again</button>
-        <ul class="topic-list" id="topic-list"></ul>
-        <p class="notice" id="home-key-notice" hidden>
-          No API key is set, so compiling and debating are off. You can still browse your topics. Add a key in
-          Settings.
-        </p>
-        <p class="hint">
-          <a id="project-link" href="https://github.com/shivamshinde123/adversarial-llm-wiki">Project on GitHub</a>
-        </p>
-      </nav>
-
-      <section class="topic-view" aria-label="Topic">
-        <p class="topic-empty message" id="topic-empty" role="status">Choose a topic to read its wikis.</p>
-        <div id="topic-detail" hidden>
-          <div class="topic-head">
-            <h2 id="topic-title"></h2>
-            <span id="topic-mode"></span>
-            <span class="hint" id="topic-compiled"></span>
-          </div>
-          <div class="tab-strip" role="tablist" aria-label="Topic sections">
-            <button type="button" role="tab" id="tab-overview" aria-selected="true" aria-controls="overview-tab-panel">Both sides</button>
-            <button type="button" role="tab" id="tab-wiki" aria-selected="false" aria-controls="wiki-tab-panel" tabindex="-1">Wiki</button>
-            <button type="button" role="tab" id="tab-compile" aria-selected="false" aria-controls="compile-tab-panel" tabindex="-1">
-              Sources and Compile
-            </button>
-            <button type="button" role="tab" id="tab-debates" aria-selected="false" aria-controls="debates-tab-panel" tabindex="-1">
-              Debates
-            </button>
-            <button type="button" role="tab" id="tab-health" aria-selected="false" aria-controls="health-tab-panel" tabindex="-1">
-              Health
-            </button>
-          </div>
-          <div id="overview-tab-panel" role="tabpanel" aria-labelledby="tab-overview">
-            <div class="split" id="split-view">
-              <h1 class="split-question" id="split-question"></h1>
-              <p class="message split-status" id="split-status" role="status"></p>
-              <div class="halves" id="split-halves">
-                <section class="half" id="half-pro" data-side="pro" data-expanded="false" aria-labelledby="half-title-pro">
-                  <div class="half-head">
-                    <h2 class="half-title" id="half-title-pro">Side A, for</h2>
-                    <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
-                  </div>
-                  <p class="stance" id="stance-pro"></p>
-                  <p class="message" id="half-status-pro" role="status"></p>
-                  <div class="half-empty" id="half-empty-pro" hidden>
-                    <p id="half-empty-text-pro"></p>
-                    <button type="button" class="primary" id="half-build-pro">Add sources and build</button>
-                  </div>
-                  <ul class="claims" id="claims-pro" aria-label="Side A claims"></ul>
-                  <article class="assumption-card" id="card-pro" aria-labelledby="card-title-pro">
-                    <p class="card-eyebrow" id="card-eyebrow-pro"></p>
-                    <h3 class="assumption-headline" id="card-title-pro"></h3>
-                    <div class="assumption-argument" id="card-text-pro"></div>
-                  </article>
-                  <p class="half-meta" id="meta-pro"></p>
-                </section>
-                <section class="half" id="half-con" data-side="con" data-expanded="false" aria-labelledby="half-title-con">
-                  <div class="half-head">
-                    <h2 class="half-title" id="half-title-con">Side B, against</h2>
-                    <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
-                  </div>
-                  <p class="stance" id="stance-con"></p>
-                  <p class="message" id="half-status-con" role="status"></p>
-                  <div class="half-empty" id="half-empty-con" hidden>
-                    <p id="half-empty-text-con"></p>
-                    <button type="button" class="primary" id="half-build-con">Add sources and build</button>
-                  </div>
-                  <ul class="claims" id="claims-con" aria-label="Side B claims"></ul>
-                  <article class="assumption-card" id="card-con" aria-labelledby="card-title-con">
-                    <p class="card-eyebrow" id="card-eyebrow-con"></p>
-                    <h3 class="assumption-headline" id="card-title-con"></h3>
-                    <div class="assumption-argument" id="card-text-con"></div>
-                  </article>
-                  <p class="half-meta" id="meta-con"></p>
-                </section>
-              </div>
-              <div class="split-footer" id="split-footer">
-                <section class="footer-questions" aria-labelledby="questions-title">
-                  <h2 id="questions-title"></h2>
-                  <ol id="questions-list"></ol>
-                  <div class="markdown" id="questions-markdown" hidden></div>
-                  <p id="questions-note"></p>
-                  <button type="button" class="primary" id="footer-build" hidden>Add sources and build</button>
-                </section>
-                <form class="answer-form" id="answer-form" novalidate>
-                  <label for="answer-input" id="answer-label">Answer, or ask either side anything</label>
-                  <p class="echo" id="answer-echo" hidden></p>
-                  <div class="answer-row">
-                    <input id="answer-input" class="answer-input" type="text" maxlength="20000" autocomplete="off" spellcheck="true" aria-describedby="answer-hint" />
-                    <button type="submit" id="answer-send" class="send-button">Send</button>
-                    <button type="button" id="answer-stop" class="pill-toggle" hidden>Stop</button>
-                  </div>
-                  <p class="answer-hint" id="answer-hint"></p>
-                  <p class="message" id="answer-progress" role="status" aria-live="polite"></p>
-                  <p class="message" id="answer-error" role="alert"></p>
-                </form>
-              </div>
+      <section class="start" id="start-view" aria-labelledby="start-title">
+        <h1 class="split-question" id="start-title" tabindex="-1">What are you deciding?</h1>
+        <form class="start-form" id="new-topic-form" novalidate>
+          <label for="new-topic-name">Name the decision in a few words</label>
+          <input
+            id="new-topic-name"
+            class="pill-input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="300"
+            placeholder="remote work"
+            aria-describedby="new-topic-rule new-topic-message"
+          />
+          <p class="hint" id="new-topic-rule">The name becomes the topic’s folder, so it cannot use \ / : * ? " &lt; &gt; |.</p>
+          <p class="message" id="new-topic-message" role="alert"></p>
+          <fieldset class="choice-pills">
+            <legend>Where should the arguments come from?</legend>
+            <label class="choice"><input type="radio" name="mode" value="auto" checked /><span>Search the web for me</span></label>
+            <label class="choice"><input type="radio" name="mode" value="manual" /><span>I’ll add my own files</span></label>
+          </fieldset>
+          <div class="side-names" id="new-topic-sides">
+            <div class="side-name" data-side="pro">
+              <label for="new-side-pro">What Side A argues (optional)</label>
+              <input id="new-side-pro" class="pill-input" type="text" maxlength="2000" autocomplete="off" spellcheck="true" placeholder="for example: it makes teams more productive" />
             </div>
-            <section class="claim-reader" id="claim-reader" data-side="pro" aria-labelledby="reader-title" hidden>
-              <div class="reader-bar">
-                <button type="button" class="pill-toggle" id="reader-back">Back</button>
-                <span class="reader-side" id="reader-side"></span>
-              </div>
-              <h2 class="reader-title" id="reader-title" tabindex="-1"></h2>
-              <p class="message" id="reader-status" role="status"></p>
-              <div class="markdown reader-body" id="reader-content"></div>
-              <div class="wiki-sources" id="reader-sources" hidden>
-                <h3>Sources</h3>
-                <ul id="reader-sources-list"></ul>
-              </div>
-            </section>
+            <div class="side-name" data-side="con">
+              <label for="new-side-con">What Side B argues (optional)</label>
+              <input id="new-side-con" class="pill-input" type="text" maxlength="2000" autocomplete="off" spellcheck="true" placeholder="for example: it weakens mentoring" />
+            </div>
           </div>
-          <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki" hidden>
+          <p class="hint" id="new-topic-explain"></p>
+          <div class="actions">
+            <button type="submit" id="new-topic-create" class="primary" disabled>Start research</button>
+          </div>
+        </form>
+        <div class="notice key-notice" id="home-key-notice" hidden>
+          <p>No API key is set, so building and debating are off. You can still read your topics, their sources and their checks.</p>
+          <button type="button" id="home-open-settings" class="pill-toggle">Add a key in Settings</button>
+        </div>
+
+        <section class="topic-library" aria-labelledby="topics-title">
+          <div class="list-head">
+            <h2 id="topics-title">Your topics</h2>
+            <button id="topics-refresh" type="button" class="pill-toggle">Refresh</button>
+          </div>
+          <p class="message" id="topics-status" role="status"></p>
+          <button id="topics-retry" type="button" class="pill-toggle" hidden>Try again</button>
+          <ul class="topic-list" id="topic-list" aria-labelledby="topics-title"></ul>
+          <p class="hint project-link">
+            <a id="project-link" href="https://github.com/shivamshinde123/adversarial-llm-wiki">Project on GitHub</a>
+          </p>
+        </section>
+      </section>
+
+      <section class="topic-view" id="topic-view" aria-label="Topic" hidden>
+        <p class="topic-empty message" id="topic-empty" role="status" tabindex="-1"></p>
+        <div id="topic-detail" hidden>
+          <div class="topic-bar">
+            <button type="button" class="pill-toggle" id="topic-back" hidden>Back to both sides</button>
+            <p class="topic-line">
+              <strong class="topic-title" id="topic-title"></strong>
+              <span class="topic-mode" id="topic-mode"></span>
+              <span class="topic-compiled" id="topic-compiled"></span>
+            </p>
+            <nav class="topic-nav" id="topic-nav" aria-label="More for this topic">
+              <button type="button" id="go-wiki">Read both wikis</button>
+              <button type="button" id="go-compile">Sources and building</button>
+              <button type="button" id="go-debates">Past debates</button>
+              <button type="button" id="go-health">Check for issues</button>
+            </nav>
+          </div>
+          <div id="overview-tab-panel">
+      <div class="split" id="split-view">
+        <h1 class="split-question" id="split-question" tabindex="-1"></h1>
+        <p class="message split-status" id="split-status" role="status"></p>
+        <div class="halves" id="split-halves">
+          <section class="half" id="half-pro" data-side="pro" data-expanded="false" aria-labelledby="half-title-pro">
+            <div class="half-head">
+              <h2 class="half-title" id="half-title-pro">Side A, for</h2>
+              <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
+            </div>
+            <p class="stance" id="stance-pro"></p>
+            <p class="message" id="half-status-pro" role="status"></p>
+            <div class="half-empty" id="half-empty-pro" hidden>
+              <p id="half-empty-text-pro"></p>
+              <button type="button" class="primary" id="half-build-pro">Add sources and build</button>
+            </div>
+            <ul class="claims" id="claims-pro" aria-label="Side A claims"></ul>
+            <article class="assumption-card" id="card-pro" aria-labelledby="card-title-pro">
+              <p class="card-eyebrow" id="card-eyebrow-pro"></p>
+              <h3 class="assumption-headline" id="card-title-pro"></h3>
+              <div class="assumption-argument" id="card-text-pro"></div>
+            </article>
+            <p class="half-meta" id="meta-pro"></p>
+          </section>
+          <section class="half" id="half-con" data-side="con" data-expanded="false" aria-labelledby="half-title-con">
+            <div class="half-head">
+              <h2 class="half-title" id="half-title-con">Side B, against</h2>
+              <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
+            </div>
+            <p class="stance" id="stance-con"></p>
+            <p class="message" id="half-status-con" role="status"></p>
+            <div class="half-empty" id="half-empty-con" hidden>
+              <p id="half-empty-text-con"></p>
+              <button type="button" class="primary" id="half-build-con">Add sources and build</button>
+            </div>
+            <ul class="claims" id="claims-con" aria-label="Side B claims"></ul>
+            <article class="assumption-card" id="card-con" aria-labelledby="card-title-con">
+              <p class="card-eyebrow" id="card-eyebrow-con"></p>
+              <h3 class="assumption-headline" id="card-title-con"></h3>
+              <div class="assumption-argument" id="card-text-con"></div>
+            </article>
+            <p class="half-meta" id="meta-con"></p>
+          </section>
+        </div>
+        <div class="split-footer" id="split-footer">
+          <section class="footer-questions" aria-labelledby="questions-title">
+            <h2 id="questions-title"></h2>
+            <ol id="questions-list"></ol>
+            <div class="markdown" id="questions-markdown" hidden></div>
+            <p id="questions-note"></p>
+            <button type="button" class="primary" id="footer-build" hidden>Add sources and build</button>
+          </section>
+          <form class="answer-form" id="answer-form" novalidate>
+            <label for="answer-input" id="answer-label">Answer, or ask either side anything</label>
+            <p class="echo" id="answer-echo" hidden></p>
+            <div class="answer-row">
+              <input id="answer-input" class="answer-input" type="text" maxlength="20000" autocomplete="off" spellcheck="true" aria-describedby="answer-hint" />
+              <button type="submit" id="answer-send" class="send-button">Send</button>
+              <button type="button" id="answer-stop" class="pill-toggle" hidden>Stop</button>
+            </div>
+            <p class="answer-hint" id="answer-hint"></p>
+            <p class="message" id="answer-progress" role="status" aria-live="polite"></p>
+            <p class="message" id="answer-error" role="alert"></p>
+          </form>
+        </div>
+      </div>
+      <section class="claim-reader" id="claim-reader" data-side="pro" aria-labelledby="reader-title" hidden>
+        <div class="reader-bar">
+          <button type="button" class="pill-toggle" id="reader-back">Back</button>
+          <span class="reader-side" id="reader-side"></span>
+        </div>
+        <h2 class="reader-title" id="reader-title" tabindex="-1"></h2>
+        <p class="message" id="reader-status" role="status"></p>
+        <div class="markdown reader-body" id="reader-content"></div>
+        <div class="wiki-sources" id="reader-sources" hidden>
+          <h3>Sources</h3>
+          <ul id="reader-sources-list"></ul>
+        </div>
+      </section>
+          </div>
+
+          <section class="topic-screen" id="wiki-tab-panel" aria-labelledby="wiki-title" hidden>
+            <h1 class="screen-title" id="wiki-title" tabindex="-1">Both wikis</h1>
             <div class="wiki-toolbar">
-              <div class="side-tabs" id="wiki-side-tabs" role="tablist" aria-label="Wiki side" hidden>
-                <button type="button" role="tab" id="wiki-tab-pro" aria-controls="wiki-pane-pro">Pro</button>
-                <button type="button" role="tab" id="wiki-tab-con" aria-controls="wiki-pane-con">Con</button>
+              <div class="side-tabs" id="wiki-side-tabs" role="tablist" aria-label="Which side" hidden>
+                <button type="button" role="tab" id="wiki-tab-pro" aria-controls="wiki-pane-pro">Side A</button>
+                <button type="button" role="tab" id="wiki-tab-con" aria-controls="wiki-pane-con">Side B</button>
               </div>
               <div class="layout-switch" role="group" aria-label="Layout">
                 <button type="button" id="layout-split" aria-pressed="true">Side by side</button>
-                <button type="button" id="layout-tabs" aria-pressed="false">Tabs</button>
+                <button type="button" id="layout-tabs" aria-pressed="false">One at a time</button>
               </div>
             </div>
-            <div class="wiki-panes" id="wiki-panes" data-layout="split">
-              <article class="wiki-pane" id="wiki-pane-pro" data-side="pro" aria-labelledby="wiki-heading-pro" role="tabpanel">
-                <h3 class="pane-heading" id="wiki-heading-pro">Pro</h3>
+            <div class="wiki-panes side-panels" id="wiki-panes" data-layout="split">
+              <article class="wiki-pane side-panel" id="wiki-pane-pro" data-side="pro" aria-labelledby="wiki-heading-pro" role="tabpanel">
+                <h2 class="half-title" id="wiki-heading-pro" data-side-title="pro">Side A, for</h2>
                 <div class="wiki-nav" id="wiki-nav-pro"></div>
                 <p class="message" id="wiki-status-pro" role="status"></p>
                 <div class="markdown" id="wiki-content-pro" tabindex="-1"></div>
                 <div class="wiki-sources" id="wiki-sources-pro" hidden>
-                  <h4>Sources</h4>
+                  <h3>Sources</h3>
                   <ul id="wiki-sources-list-pro"></ul>
                 </div>
                 <details class="wiki-log" id="wiki-log-pro" hidden>
-                  <summary>Compilation log</summary>
+                  <summary>Build history</summary>
                   <div class="markdown" id="wiki-log-content-pro"></div>
                 </details>
               </article>
-              <article class="wiki-pane" id="wiki-pane-con" data-side="con" aria-labelledby="wiki-heading-con" role="tabpanel">
-                <h3 class="pane-heading" id="wiki-heading-con">Con</h3>
+              <article class="wiki-pane side-panel" id="wiki-pane-con" data-side="con" aria-labelledby="wiki-heading-con" role="tabpanel">
+                <h2 class="half-title" id="wiki-heading-con" data-side-title="con">Side B, against</h2>
                 <div class="wiki-nav" id="wiki-nav-con"></div>
                 <p class="message" id="wiki-status-con" role="status"></p>
                 <div class="markdown" id="wiki-content-con" tabindex="-1"></div>
                 <div class="wiki-sources" id="wiki-sources-con" hidden>
-                  <h4>Sources</h4>
+                  <h3>Sources</h3>
                   <ul id="wiki-sources-list-con"></ul>
                 </div>
                 <details class="wiki-log" id="wiki-log-con" hidden>
-                  <summary>Compilation log</summary>
+                  <summary>Build history</summary>
                   <div class="markdown" id="wiki-log-content-con"></div>
                 </details>
               </article>
             </div>
-          </div>
-          <div id="compile-tab-panel" role="tabpanel" aria-labelledby="tab-compile" hidden>
-            <fieldset class="mode-choice" id="compile-mode-choice" hidden>
-              <legend>This topic has not been compiled yet. Choose how:</legend>
-              <label class="radio">
-                <input type="radio" name="compile-mode" value="manual" />
-                <span><strong>Manual</strong>: you add source files for each side.</span>
-              </label>
-              <label class="radio">
-                <input type="radio" name="compile-mode" value="auto" />
-                <span><strong>Auto</strong>: the app searches the web for each side.</span>
-              </label>
+          </section>
+
+          <section class="topic-screen" id="compile-tab-panel" aria-labelledby="compile-title" hidden>
+            <h1 class="screen-title" id="compile-title" tabindex="-1">Sources and building</h1>
+            <fieldset class="choice-pills screen-body" id="compile-mode-choice" hidden>
+              <legend>This topic has not been built yet. Where should the arguments come from?</legend>
+              <label class="choice"><input type="radio" name="compile-mode" value="auto" /><span>Search the web for me</span></label>
+              <label class="choice"><input type="radio" name="compile-mode" value="manual" /><span>I’ll add my own files</span></label>
             </fieldset>
-            <p class="hint" id="compile-mode-label"></p>
+            <p class="screen-lede" id="compile-mode-label"></p>
 
             <div id="compile-manual" hidden>
-              <p class="hint">
-                Files are copied into the topic's <code>raw</code> folder; your originals are not changed. A
-                <code>.url</code> file lists one web address per line; those pages are downloaded when you compile.
-                Downloaded pages are untrusted text and the wiki built from them is shown sanitized.
+              <p class="hint screen-body">
+                Your files are copied into the topic; the originals are not changed. Text (.txt) and Markdown (.md) files
+                work, and so do link lists: a .url file with one web address per line, whose pages are downloaded when you
+                build. Everything read from files and pages is treated as untrusted text and shown cleaned.
               </p>
-              <div class="drop-zones">
-                <section class="drop-zone" id="drop-zone-pro" data-side="pro" aria-labelledby="drop-heading-pro">
-                  <h3 id="drop-heading-pro">Pro sources</h3>
+              <div class="side-panels">
+                <section class="side-panel drop-zone" id="drop-zone-pro" data-side="pro" aria-labelledby="drop-heading-pro">
+                  <h2 class="half-title" id="drop-heading-pro" data-side-title="pro">Side A, for</h2>
                   <p class="drop-hint">Drop .md, .txt or .url files here, or</p>
-                  <button type="button" id="choose-pro">Choose files…</button>
+                  <div class="actions"><button type="button" class="pill-toggle" id="choose-pro">Choose files…</button></div>
                   <p class="message" id="drop-message-pro" role="status"></p>
                   <ul class="rejected-list" id="drop-rejected-pro" aria-label="Files that were not added"></ul>
-                  <ul class="source-list" id="sources-pro" aria-label="Pro source files"></ul>
-                  <p class="hint" id="sources-empty-pro">No Pro sources yet.</p>
+                  <ul class="source-list" id="sources-pro" aria-label="Side A source files"></ul>
+                  <p class="hint" id="sources-empty-pro">No sources for Side A yet.</p>
                   <p class="notice" id="truncation-pro" hidden></p>
                 </section>
-                <section class="drop-zone" id="drop-zone-con" data-side="con" aria-labelledby="drop-heading-con">
-                  <h3 id="drop-heading-con">Con sources</h3>
+                <section class="side-panel drop-zone" id="drop-zone-con" data-side="con" aria-labelledby="drop-heading-con">
+                  <h2 class="half-title" id="drop-heading-con" data-side-title="con">Side B, against</h2>
                   <p class="drop-hint">Drop .md, .txt or .url files here, or</p>
-                  <button type="button" id="choose-con">Choose files…</button>
+                  <div class="actions"><button type="button" class="pill-toggle" id="choose-con">Choose files…</button></div>
                   <p class="message" id="drop-message-con" role="status"></p>
                   <ul class="rejected-list" id="drop-rejected-con" aria-label="Files that were not added"></ul>
-                  <ul class="source-list" id="sources-con" aria-label="Con source files"></ul>
-                  <p class="hint" id="sources-empty-con">No Con sources yet.</p>
+                  <ul class="source-list" id="sources-con" aria-label="Side B source files"></ul>
+                  <p class="hint" id="sources-empty-con">No sources for Side B yet.</p>
                   <p class="notice" id="truncation-con" hidden></p>
                 </section>
               </div>
             </div>
 
             <div id="compile-auto" hidden>
-              <p class="hint">
-                The app searches the web for each side and reads the pages it finds. Search results are untrusted text
-                and the wiki built from them is shown sanitized. Only the first 12,000 characters of each side's
-                downloaded pages are used.
+              <p class="hint screen-body">
+                The app searches the web for each side and reads the pages it finds. Pages are treated as untrusted text
+                and the wiki built from them is shown cleaned. Only the first 12,000 characters of each side’s pages are
+                used.
               </p>
-              <label for="stance-pro">Pro stance (optional)</label>
-              <textarea id="stance-pro" rows="2" maxlength="2000" spellcheck="true" placeholder="arguments in favour of the topic"></textarea>
-              <label for="stance-con">Con stance (optional)</label>
-              <textarea id="stance-con" rows="2" maxlength="2000" spellcheck="true" placeholder="arguments against the topic"></textarea>
+              <div class="side-panels">
+                <div class="side-panel" data-side="pro">
+                  <label for="side-name-pro">What Side A argues (optional)</label>
+                  <textarea id="side-name-pro" rows="2" maxlength="2000" spellcheck="true" placeholder="arguments in favour of the topic"></textarea>
+                </div>
+                <div class="side-panel" data-side="con">
+                  <label for="side-name-con">What Side B argues (optional)</label>
+                  <textarea id="side-name-con" rows="2" maxlength="2000" spellcheck="true" placeholder="arguments against the topic"></textarea>
+                </div>
+              </div>
             </div>
 
-            <div class="actions compile-actions">
-              <button type="button" id="compile-start" class="primary">Compile</button>
-              <button type="button" id="compile-cancel" hidden>Cancel</button>
+            <div class="actions compile-actions screen-body">
+              <button type="button" id="compile-start" class="primary">Build both sides</button>
+              <button type="button" id="compile-cancel" class="pill-toggle" hidden>Cancel</button>
             </div>
-            <p class="notice" id="compile-blocked" role="status" hidden></p>
+            <div class="screen-body">
+              <p class="notice" id="compile-blocked" role="status" hidden></p>
+              <button type="button" id="compile-open-settings" class="pill-toggle" hidden>Add a key in Settings</button>
+            </div>
 
             <div class="compile-progress" id="compile-progress" hidden>
-              <div class="side-progress">
-                <span class="side-progress-label" id="progress-label-pro">Pro</span>
-                <progress id="progress-pro" max="5" aria-labelledby="progress-label-pro"></progress>
-                <span class="side-progress-text" id="progress-text-pro"></span>
+              <div class="side-panels">
+                <section class="side-panel side-progress" data-side="pro" aria-labelledby="progress-label-pro">
+                  <h2 class="half-title side-progress-label" id="progress-label-pro">Side A</h2>
+                  <progress id="progress-pro" max="5" aria-labelledby="progress-label-pro"></progress>
+                  <p class="side-progress-text" id="progress-text-pro"></p>
+                </section>
+                <section class="side-panel side-progress" data-side="con" aria-labelledby="progress-label-con">
+                  <h2 class="half-title side-progress-label" id="progress-label-con">Side B</h2>
+                  <progress id="progress-con" max="5" aria-labelledby="progress-label-con"></progress>
+                  <p class="side-progress-text" id="progress-text-con"></p>
+                </section>
               </div>
-              <div class="side-progress">
-                <span class="side-progress-label" id="progress-label-con">Con</span>
-                <progress id="progress-con" max="5" aria-labelledby="progress-label-con"></progress>
-                <span class="side-progress-text" id="progress-text-con"></span>
-              </div>
-              <ol class="compile-log" id="compile-log" aria-label="Compile steps" aria-live="polite"></ol>
+              <details class="compile-details screen-body">
+                <summary>Show every step</summary>
+                <ol class="compile-log" id="compile-log" aria-label="Build steps" aria-live="polite"></ol>
+              </details>
             </div>
-            <p class="message" id="compile-result" role="alert"></p>
-          </div>
-          <div id="debates-tab-panel" role="tabpanel" aria-labelledby="tab-debates" hidden>
-            <div class="debates-layout">
+            <p class="message screen-body" id="compile-result" role="alert"></p>
+          </section>
+
+          <section class="topic-screen" id="debates-tab-panel" aria-labelledby="debates-title" hidden>
+            <h1 class="screen-title" id="debates-title" tabindex="-1">Past debates</h1>
+            <div class="debates-layout screen-body">
               <aside class="debate-history" aria-labelledby="debate-history-title">
-                <div class="sidebar-head">
-                  <h3 id="debate-history-title">Past debates</h3>
-                  <button type="button" id="debate-new">New debate</button>
+                <div class="list-head">
+                  <h2 id="debate-history-title">Your debates</h2>
+                  <button type="button" class="pill-toggle" id="debate-new">Ask a new question</button>
                 </div>
                 <p class="message" id="debate-history-status" role="status"></p>
                 <ul class="debate-list" id="debate-list" aria-labelledby="debate-history-title"></ul>
@@ -273,11 +321,11 @@
 
               <section class="debate-main" aria-label="Debate">
                 <form id="debate-question-form" class="debate-question-form" novalidate>
-                  <label for="debate-question">Ask both wikis a question</label>
+                  <label for="debate-question">Ask both sides a question</label>
                   <textarea id="debate-question" rows="2" maxlength="4000" spellcheck="true" placeholder="Should our team go fully remote?"></textarea>
                   <p class="hint">
-                    Each wiki argues its side, then the app surfaces the assumption each side makes that the other does
-                    not challenge. Asking the same question again starts a new debate; earlier ones are kept.
+                    Each side argues from its own wiki, then the app shows what each side takes for granted that the other
+                    does not challenge. Asking the same question again starts a new debate; earlier ones are kept.
                   </p>
                   <div class="actions">
                     <button type="submit" id="debate-ask" class="primary">Ask</button>
@@ -286,132 +334,115 @@
                 <p class="notice" id="debate-blocked" role="status" hidden></p>
 
                 <div id="debate-view" hidden>
-                  <h3 class="debate-title" id="debate-title"></h3>
+                  <h2 class="debate-title" id="debate-title"></h2>
                   <p class="hint" id="debate-meta"></p>
                   <div class="actions debate-toolbar">
-                    <button type="button" id="debate-stop" hidden>Stop</button>
+                    <button type="button" class="pill-toggle" id="debate-stop" hidden>Stop</button>
                   </div>
                   <ol class="debate-stages" id="debate-stages" aria-label="Debate steps" aria-live="polite" hidden></ol>
                   <div class="debate-panels" id="debate-panels">
-                    <article class="debate-panel" id="debate-panel-pro" data-side="pro" aria-labelledby="debate-heading-pro">
-                      <h4 class="pane-heading" id="debate-heading-pro">Wiki A argues (Pro)</h4>
-                      <div class="markdown" id="debate-pro"></div>
-                    </article>
-                    <article class="debate-panel" id="debate-panel-con" data-side="con" aria-labelledby="debate-heading-con">
-                      <h4 class="pane-heading" id="debate-heading-con">Wiki B argues (Con)</h4>
-                      <div class="markdown" id="debate-con"></div>
-                    </article>
+                    <div class="side-panels">
+                      <article class="debate-panel side-panel" id="debate-panel-pro" data-side="pro" aria-labelledby="debate-heading-pro">
+                        <h3 class="half-title" id="debate-heading-pro">Side A argues, for</h3>
+                        <div class="markdown" id="debate-pro"></div>
+                      </article>
+                      <article class="debate-panel side-panel" id="debate-panel-con" data-side="con" aria-labelledby="debate-heading-con">
+                        <h3 class="half-title" id="debate-heading-con">Side B argues, against</h3>
+                        <div class="markdown" id="debate-con"></div>
+                      </article>
+                    </div>
                     <article class="debate-panel debate-panel-assumptions" id="debate-panel-assumptions" aria-labelledby="debate-heading-assumptions">
-                      <h4 class="pane-heading" id="debate-heading-assumptions">Hidden assumptions</h4>
+                      <h3 class="half-title" id="debate-heading-assumptions">What each side takes for granted</h3>
                       <div class="markdown" id="debate-assumptions"></div>
                     </article>
                   </div>
                   <ol class="debate-rounds" id="debate-rounds" aria-label="Your answers so far"></ol>
                   <section class="debate-questions" id="debate-questions" aria-labelledby="debate-questions-title">
-                    <h4 id="debate-questions-title">Before you decide, answer these</h4>
+                    <h3 id="debate-questions-title">Before you decide, answer these</h3>
                     <div class="markdown" id="debate-latest-questions"></div>
                   </section>
                   <form id="debate-answer-form" class="debate-answer-form" novalidate>
                     <label for="debate-answer" id="debate-answer-label">Your answers</label>
                     <textarea id="debate-answer" rows="4" maxlength="20000" spellcheck="true"></textarea>
                     <p class="hint">
-                      Answer one or more of the questions. Typing <code>stop</code> or <code>exit</code>, or pressing Stop,
-                      ends the debate as in the command line; it stays saved and can be reopened from Past debates.
+                      Answer one or more of the questions. Press Stop when you are done: the debate stays saved here, and
+                      you can carry on later, also after restarting the app.
                     </p>
                     <div class="actions">
-                      <button type="submit" id="debate-send" class="primary">Answer</button>
+                      <button type="submit" id="debate-send" class="primary">Send answer</button>
                     </div>
                   </form>
                   <details class="debate-output" id="debate-output">
-                    <summary>output.md</summary>
+                    <summary>The whole debate as text</summary>
                     <div class="markdown" id="debate-output-content"></div>
                   </details>
                 </div>
                 <p class="message" id="debate-result" role="alert"></p>
               </section>
             </div>
-          </div>
-          <div id="health-tab-panel" role="tabpanel" aria-labelledby="tab-health" hidden>
-            <div class="health-toolbar">
-              <p class="hint">
-                The same offline checks as <code>adversarial-wiki lint</code>: missing or empty wikis, a missing index,
-                pages the index does not mention, broken <code>[[wiki-links]]</code>, and in auto topics
-                <code>sources.json</code> and article frontmatter. No API key or network is needed.
-              </p>
-              <button type="button" id="health-run">Check again</button>
+          </section>
+
+          <section class="topic-screen" id="health-tab-panel" aria-labelledby="health-title" hidden>
+            <h1 class="screen-title" id="health-title" tabindex="-1">Check for issues</h1>
+            <p class="screen-lede">
+              Looks for gaps in both wikis: a missing wiki or index, pages the index leaves out, links that lead nowhere,
+              and in web-research topics, missing source lists. It works offline and needs no key.
+            </p>
+            <div class="actions screen-body">
+              <button type="button" class="pill-toggle" id="health-run">Check again</button>
             </div>
-            <p class="message" id="health-status" role="status" aria-live="polite"></p>
-            <div class="health-sides" id="health-sides" hidden>
-              <section class="health-side" id="health-side-pro" data-side="pro" aria-labelledby="health-heading-pro">
-                <h3 class="pane-heading" id="health-heading-pro">Pro</h3>
+            <p class="message screen-body" id="health-status" role="status" aria-live="polite"></p>
+            <div class="health-sides side-panels" id="health-sides" hidden>
+              <section class="health-side side-panel" id="health-side-pro" data-side="pro" aria-labelledby="health-heading-pro">
+                <h2 class="half-title" id="health-heading-pro" data-side-title="pro">Side A, for</h2>
                 <p class="health-verdict" id="health-verdict-pro"></p>
                 <ul class="health-issues" id="health-issues-pro" aria-labelledby="health-heading-pro"></ul>
               </section>
-              <section class="health-side" id="health-side-con" data-side="con" aria-labelledby="health-heading-con">
-                <h3 class="pane-heading" id="health-heading-con">Con</h3>
+              <section class="health-side side-panel" id="health-side-con" data-side="con" aria-labelledby="health-heading-con">
+                <h2 class="half-title" id="health-heading-con" data-side-title="con">Side B, against</h2>
                 <p class="health-verdict" id="health-verdict-con"></p>
                 <ul class="health-issues" id="health-issues-con" aria-labelledby="health-heading-con"></ul>
               </section>
             </div>
-          </div>
+          </section>
         </div>
       </section>
-
-      <dialog id="new-topic-dialog" aria-labelledby="new-topic-title">
-        <form id="new-topic-form" method="dialog" novalidate>
-          <h2 id="new-topic-title">New topic</h2>
-          <label for="new-topic-name">Name</label>
-          <input id="new-topic-name" type="text" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="new-topic-message" />
-          <p class="message" id="new-topic-message" role="alert"></p>
-          <fieldset class="mode-choice">
-            <legend>Mode</legend>
-            <label class="radio">
-              <input type="radio" name="mode" value="manual" checked />
-              <span><strong>Manual</strong>: you add source files for each side.</span>
-            </label>
-            <label class="radio">
-              <input type="radio" name="mode" value="auto" />
-              <span><strong>Auto</strong>: the app searches the web for each side.</span>
-            </label>
-          </fieldset>
-          <div class="actions">
-            <button id="new-topic-create" type="submit" class="primary" disabled>Create topic</button>
-            <button id="new-topic-cancel" type="button">Cancel</button>
-          </div>
-        </form>
-      </dialog>
     </div>
 
     <main class="shell" aria-labelledby="app-title">
       <section id="first-run-view" hidden aria-labelledby="first-run-title">
-        <h2 id="first-run-title">Welcome</h2>
+        <h1 class="split-question" id="first-run-title">Welcome</h1>
+        <p class="screen-lede">
+          Adversarial Wiki builds two opposing wikis on something you are deciding, lets them argue, and shows what each
+          side takes for granted.
+        </p>
 
-        <div id="first-run-workspace">
-          <h3>1. Choose where your topics live</h3>
+        <section class="settings-group" id="first-run-workspace" aria-labelledby="first-run-workspace-title">
+          <h2 id="first-run-workspace-title">1. Choose where your topics live</h2>
           <p>
-            Topics are saved as ordinary folders and Markdown files, so you can back them up or open them in
-            Obsidian. You can also choose the <code>topics</code> folder of an existing command-line checkout; it
-            is opened as it is.
+            Topics are saved as ordinary folders and Markdown files, so you can back them up or open them in Obsidian. If
+            you already use the command-line version, you can choose its topics folder; it is opened as it is.
           </p>
           <p>Default folder: <code id="first-run-default-path"></code></p>
           <div class="actions">
             <button id="first-run-use-default" type="button" class="primary">Use the default folder</button>
-            <button id="first-run-browse" type="button">Choose another folder…</button>
+            <button id="first-run-browse" type="button" class="pill-toggle">Choose another folder…</button>
           </div>
           <p class="message" id="first-run-workspace-message" role="status"></p>
-        </div>
+        </section>
 
-        <div id="first-run-key" hidden>
-          <h3>2. Add your OpenRouter API key (optional)</h3>
+        <section class="settings-group" id="first-run-key" aria-labelledby="first-run-key-title" hidden>
+          <h2 id="first-run-key-title">2. Add your OpenRouter key (optional)</h2>
           <p>
-            Compiling and debating call models through OpenRouter with your own key. You can skip this and add the
-            key later in Settings; browsing works without one.
+            Building and debating call models through OpenRouter with your own key. You can skip this and add the key
+            later in Settings; reading your topics works without one.
           </p>
           <p class="warning" id="first-run-storage-warning" role="alert" hidden></p>
           <form id="first-run-key-form" class="key-form" autocomplete="off" novalidate>
             <label for="first-run-key-input">API key</label>
             <input
               id="first-run-key-input"
+              class="pill-input"
               type="password"
               autocomplete="off"
               spellcheck="false"
@@ -420,27 +451,28 @@
             />
             <div class="actions">
               <button type="submit" class="primary">Save key</button>
-              <button id="first-run-skip" type="button">Skip for now</button>
+              <button id="first-run-skip" type="button" class="pill-toggle">Skip for now</button>
             </div>
           </form>
           <p class="message" id="first-run-key-message" role="status"></p>
-        </div>
+        </section>
       </section>
 
       <section id="settings-view" hidden aria-labelledby="settings-title">
-        <div class="section-head">
-          <h2 id="settings-title">Settings</h2>
-          <button id="settings-back" type="button">Back</button>
+        <div class="screen-bar">
+          <button id="settings-back" type="button" class="pill-toggle">Back</button>
         </div>
+        <h1 class="split-question" id="settings-title" tabindex="-1">Settings</h1>
 
-        <fieldset>
-          <legend>OpenRouter API key</legend>
+        <section class="settings-group" aria-labelledby="key-title">
+          <h2 id="key-title">Your OpenRouter key</h2>
           <p id="key-state"></p>
           <p class="warning" id="storage-warning" role="alert" hidden></p>
           <form id="key-form" class="key-form" autocomplete="off" novalidate>
             <label for="key-input" id="key-input-label">API key</label>
             <input
               id="key-input"
+              class="pill-input"
               type="password"
               autocomplete="off"
               spellcheck="false"
@@ -449,49 +481,50 @@
             />
             <div class="actions">
               <button id="key-save" type="submit" class="primary">Save key</button>
-              <button id="key-test" type="button">Test key</button>
-              <button id="key-remove" type="button" class="danger">Remove key</button>
+              <button id="key-test" type="button" class="pill-toggle">Test key</button>
+              <button id="key-remove" type="button" class="pill-toggle danger">Remove key</button>
             </div>
           </form>
           <p class="message" id="key-message" role="status"></p>
           <p class="hint">
-            The key is encrypted with your operating system's protection for your user account and is never shown
-            again. Other programs running as you may still be able to read it.
+            The key is encrypted with your operating system’s protection for your user account and is never shown again.
+            Other programs running as you may still be able to read it.
           </p>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>Workspace folder</legend>
-          <p>Workspace: <code id="workspace-path"></code></p>
-          <p>Topics folder: <code id="topics-path"></code></p>
+        <section class="settings-group" aria-labelledby="workspace-title">
+          <h2 id="workspace-title">Where your topics live</h2>
+          <p>Folder: <code id="workspace-path"></code></p>
+          <p>Topics are saved in: <code id="topics-path"></code></p>
           <div class="actions">
-            <button id="workspace-browse" type="button">Choose folder…</button>
-            <button id="workspace-default" type="button">Use the default folder</button>
+            <button id="workspace-browse" type="button" class="pill-toggle">Choose another folder…</button>
+            <button id="workspace-default" type="button" class="pill-toggle">Use the default folder</button>
           </div>
           <p class="message" id="workspace-message" role="status"></p>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>Model</legend>
+        <section class="settings-group" aria-labelledby="model-title">
+          <h2 id="model-title">Model</h2>
           <form id="model-form" novalidate>
-            <label for="model-input">Model id</label>
-            <input id="model-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" />
+            <label for="model-input">OpenRouter model</label>
+            <input id="model-input" class="pill-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-describedby="model-hint" />
+            <p class="hint" id="model-hint">The model both sides use, named as on OpenRouter.</p>
             <div class="actions">
               <button type="submit" class="primary">Save model</button>
-              <button id="model-default" type="button">Use the default</button>
+              <button id="model-default" type="button" class="pill-toggle">Use the default</button>
             </div>
           </form>
           <p class="message" id="model-message" role="status"></p>
-        </fieldset>
+        </section>
 
-        <fieldset>
-          <legend>About</legend>
+        <section class="settings-group" aria-labelledby="about-title">
+          <h2 id="about-title">About</h2>
           <p>Version <span id="app-version"></span></p>
           <div class="actions">
-            <button id="open-logs" type="button">Open logs</button>
+            <button id="open-logs" type="button" class="pill-toggle">Open logs</button>
           </div>
           <p class="message" id="logs-message" role="status"></p>
-        </fieldset>
+        </section>
       </section>
     </main>
   </body>

@@ -1,5 +1,5 @@
 /**
- * The Sources and Compile tab under jsdom, against the real index.html and
+ * The Sources and building screen under jsdom, against the real index.html and
  * the real renderer API with a scripted main process.
  */
 import assert from 'node:assert/strict';
@@ -10,7 +10,7 @@ import { COMPILE_MESSAGES, SOURCE_REJECTION_MESSAGES, type CompileResult } from 
 import { IPC_CHANNELS, type IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi } from '../src/shared/renderer-api.ts';
 import type { SourceFile, TopicDetail } from '../src/shared/topics-contract.ts';
-import { COMPILE_SCREEN_MESSAGES, CompileScreen } from '../src/renderer/compile-screen.ts';
+import { COMPILE_SCREEN_MESSAGES, CompileScreen, STAGE_LABEL } from '../src/renderer/compile-screen.ts';
 
 const HTML = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
 
@@ -55,11 +55,13 @@ function setup() {
   });
   const compiled: string[] = [];
   const changed: string[] = [];
+  const settingsOpened: boolean[] = [];
   const screen = new CompileScreen({
     document: doc,
     api,
     onCompiled: (name) => void compiled.push(name),
     onSourcesChanged: (name) => void changed.push(name),
+    openSettings: () => void settingsOpened.push(true),
   });
   screen.setKeyConfigured(true);
   const $ = <T extends Element = HTMLElement>(id: string) => doc.getElementById(id) as unknown as T;
@@ -70,12 +72,12 @@ function setup() {
     $(`drop-zone-${side}`).dispatchEvent(event);
     return event;
   };
-  return { dom, doc, screen, calls, replies, emit: (p: unknown) => emit(p), finish: (r: CompileResult) => finish(r), compiled, changed, $, text, drop };
+  return { dom, doc, screen, calls, replies, emit: (p: unknown) => emit(p), finish: (r: CompileResult) => finish(r), compiled, changed, settingsOpened, $, text, drop };
 }
 
-describe('Sources and Compile tab', () => {
-  it('lists manual sources with remove buttons and explains why Compile is off', async () => {
-    const { screen, $, text, doc } = setup();
+describe('Sources and building screen', () => {
+  it('lists manual sources with remove buttons and explains why Build is off', async () => {
+    const { screen, $, text, doc, settingsOpened } = setup();
     screen.show(topic('remote-work', 'manual'));
     assert.equal($('compile-manual').hidden, false);
     assert.equal($('compile-auto').hidden, true);
@@ -91,13 +93,22 @@ describe('Sources and Compile tab', () => {
     assert.equal(items[0]!.querySelector('.source-size')!.textContent, '2.0 KB');
     assert.equal(items[0]!.querySelector('button')!.getAttribute('aria-label'), 'Remove notes.md');
 
+    assert.equal($('compile-open-settings').hidden, true);
     screen.setKeyConfigured(false);
     assert.equal($<HTMLButtonElement>('compile-start').disabled, true);
     assert.equal(text('compile-blocked'), COMPILE_SCREEN_MESSAGES.noKey);
+    assert.equal(screen.blockedReason(), COMPILE_SCREEN_MESSAGES.noKey);
+    // With no key, the screen offers the way to add one.
+    assert.equal($('compile-open-settings').hidden, false);
+    $<HTMLButtonElement>('compile-open-settings').click();
+    assert.deepEqual(settingsOpened, [true]);
     screen.setKeyConfigured(true);
     screen.setOnline(false);
     assert.equal($<HTMLButtonElement>('compile-start').disabled, true);
     assert.equal(text('compile-blocked'), COMPILE_SCREEN_MESSAGES.offline);
+    assert.equal($('compile-open-settings').hidden, true);
+    screen.setOnline(true);
+    assert.equal(screen.blockedReason(), null);
     // Sources can still be added offline.
     assert.equal($<HTMLButtonElement>('choose-pro').disabled, false);
   });
@@ -161,6 +172,8 @@ describe('Sources and Compile tab', () => {
     assert.equal($<HTMLButtonElement>('choose-pro').disabled, true);
 
     emit({ topic: 'remote-work', kind: 'stage', side: 'pro', name: 'compile', message: 'Compiling wiki from 1 source(s)...' });
+    // The side's progress line names the stage plainly; the step log keeps the core's text.
+    assert.equal(text('progress-text-pro'), STAGE_LABEL['compile']);
     emit({ topic: 'remote-work', kind: 'progress', side: 'pro', name: 'compile', current: 2, total: 5 });
     emit({ topic: 'remote-work', kind: 'progress', side: 'pro', name: 'articles', current: 1, total: 3 });
     emit({ topic: 'remote-work', kind: 'warning', side: 'con', message: 'could not fetch https://evil.test/<script>alert(1)</script>' });
@@ -168,7 +181,7 @@ describe('Sources and Compile tab', () => {
     assert.equal($<HTMLProgressElement>('progress-pro').value, 2);
     assert.equal(text('progress-text-pro'), 'Step 2 of 5: wrote article 1 of 3');
     const log = [...doc.querySelectorAll('#compile-log li')].map((li) => li.textContent);
-    assert.deepEqual(log, ['[Pro] Compiling wiki from 1 source(s)...', '[Con] Warning: could not fetch https://evil.test/<script>alert(1)</script>']);
+    assert.deepEqual(log, ['Side A: Compiling wiki from 1 source(s)...', 'Side B: Warning: could not fetch https://evil.test/<script>alert(1)</script>']);
     assert.equal(doc.querySelector('#compile-log script'), null);
 
     emit({ topic: 'remote-work', kind: 'stage', side: 'pro', name: 'done', message: 'Done.' });
@@ -180,7 +193,7 @@ describe('Sources and Compile tab', () => {
     assert.equal(text('compile-result'), COMPILE_SCREEN_MESSAGES.cancelling);
     assert.equal($<HTMLButtonElement>('compile-cancel').disabled, true);
 
-    const message = `${COMPILE_MESSAGES.cancelled} The Pro wiki had already been rebuilt; the Con wiki was kept as it was.`;
+    const message = `${COMPILE_MESSAGES.cancelled} The Side A wiki had already been rebuilt; the Side B wiki was kept as it was.`;
     finish({ ok: false, reason: 'cancelled', message, replaced: ['pro'], sides: null } as CompileResult);
     await settle();
     assert.equal(text('compile-result'), message);
@@ -195,7 +208,8 @@ describe('Sources and Compile tab', () => {
     screen.show(topic('ai-rules', 'auto'));
     assert.equal($('compile-auto').hidden, false);
     assert.equal($('compile-manual').hidden, true);
-    $<HTMLTextAreaElement>('stance-pro').value = '  regulation protects people ';
+    assert.equal($('side-name-pro').tagName, 'TEXTAREA');
+    $<HTMLTextAreaElement>('side-name-pro').value = '  regulation protects people ';
     $<HTMLButtonElement>('compile-start').click();
     await settle();
     assert.deepEqual(calls[0], [IPC_CHANNELS.compileStart, ['ai-rules', { mode: 'auto', proStance: 'regulation protects people', conStance: null }]]);
@@ -205,6 +219,44 @@ describe('Sources and Compile tab', () => {
     assert.equal($('compile-result').dataset['tone'], 'error');
   });
 
+  it('names Build in plain words and fills the side descriptions the start screen asked for', async () => {
+    const { screen, calls, $, text } = setup();
+    screen.show(topic('fresh', 'manual', { pro: [{ filename: 'a.md', size: 1 }] }));
+    assert.equal(text('compile-start'), COMPILE_SCREEN_MESSAGES.build);
+    screen.show({ ...topic('built', 'manual', { pro: [{ filename: 'a.md', size: 1 }] }), compiled: { pro: true, con: false } });
+    assert.equal(text('compile-start'), COMPILE_SCREEN_MESSAGES.rebuild);
+    screen.show(topic('web', 'auto'));
+    assert.equal(text('compile-start'), COMPILE_SCREEN_MESSAGES.buildAuto);
+    screen.setSideDescriptions('web', 'it saves commuting time', null);
+    assert.equal($<HTMLTextAreaElement>('side-name-pro').value, 'it saves commuting time');
+    assert.equal($<HTMLTextAreaElement>('side-name-con').value, '');
+    // The scripted compile never ends in this test; only the request matters.
+    void screen.start();
+    await settle();
+    assert.deepEqual(calls[0], [IPC_CHANNELS.compileStart, ['web', { mode: 'auto', proStance: 'it saves commuting time', conStance: null }]]);
+  });
+
+  it('keeps side descriptions with the topic they were typed for', async () => {
+    const { screen, calls, $ } = setup();
+    screen.show(topic('first', 'auto'));
+    const pro = $<HTMLTextAreaElement>('side-name-pro');
+    pro.value = 'cities should ban cars';
+    pro.dispatchEvent(new pro.ownerDocument.defaultView!.Event('input'));
+    screen.show(topic('second', 'auto'));
+    assert.equal(pro.value, '');
+    void screen.start();
+    await settle();
+    assert.deepEqual(calls.at(-1), [IPC_CHANNELS.compileStart, ['second', { mode: 'auto', proStance: null, conStance: null }]]);
+    screen.show(topic('first', 'auto'));
+    assert.equal(pro.value, 'cities should ban cars');
+    // Filled for a topic that is not shown, the fields stay as they are until it is.
+    screen.setSideDescriptions('third', 'a', 'b');
+    assert.equal(pro.value, 'cities should ban cars');
+    screen.show(topic('third', 'auto'));
+    assert.equal(pro.value, 'a');
+    assert.equal($<HTMLTextAreaElement>('side-name-con').value, 'b');
+  });
+
   it('a partial success names the side that was skipped', async () => {
     const { screen, finish, $, text } = setup();
     screen.show(topic('t', 'manual', { pro: [{ filename: 'a.md', size: 1 }] }));
@@ -212,11 +264,11 @@ describe('Sources and Compile tab', () => {
     await settle();
     finish({ ok: true, sides: { pro: 'compiled', con: 'no_sources' } });
     await settle();
-    assert.match(text('compile-result'), /^Compiled, with one side skipped\. Con: Skipped: no source files\.$/);
+    assert.match(text('compile-result'), /^Built, with one side skipped\. Side B: Skipped: no source files\.$/);
   });
 
   it('a never-compiled topic offers both modes, and a running compile survives switching topics', async () => {
-    const { dom, screen, emit, $, doc } = setup();
+    const { dom, screen, emit, $, doc, text } = setup();
     screen.show(topic('fresh', null));
     assert.equal($('compile-mode-choice').hidden, false);
     assert.equal($('compile-auto').hidden, false);
@@ -235,7 +287,8 @@ describe('Sources and Compile tab', () => {
     assert.equal($('compile-manual').hidden, false, 'the chosen mode is remembered');
     screen.show(topic('busy-one', 'auto'));
     assert.equal($('compile-cancel').hidden, false);
-    assert.deepEqual([...doc.querySelectorAll('#compile-log li')].map((li) => li.textContent), ['[Pro] Generating search queries...']);
+    assert.deepEqual([...doc.querySelectorAll('#compile-log li')].map((li) => li.textContent), ['Side A: Generating search queries...']);
+    assert.equal(text('progress-text-pro'), STAGE_LABEL['queries']);
     assert.equal(screen.isRunning('BUSY-ONE'), true);
   });
 });

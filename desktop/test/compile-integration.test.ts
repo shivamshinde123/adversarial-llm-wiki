@@ -290,7 +290,7 @@ describe('compile screen against the real helper (fakes)', { skip: python === nu
       const result = await running;
       const message = assertFailure(result, 'cancelled');
       assert.deepEqual(!result.ok && result.replaced, ['pro']);
-      assert.match(message, /The Pro wiki had already been rebuilt; the Con wiki was kept as it was\.$/);
+      assert.match(message, /The Side A wiki had already been rebuilt; the Side B wiki was kept as it was\.$/);
       const after = snapshot(path.join(topicDir, 'wiki'));
       for (const [file, content] of before) if (file.startsWith('con/')) assert.equal(after.get(file), content, file);
       assert.deepEqual([...after.keys()].filter((f) => f.startsWith('con/')), [...before.keys()].filter((f) => f.startsWith('con/')));

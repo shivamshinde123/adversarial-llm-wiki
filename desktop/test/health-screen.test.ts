@@ -1,5 +1,5 @@
 /**
- * The Health tab under jsdom, with the library it sits in and a fake
+ * The Check for issues screen under jsdom, with the library it sits in and a fake
  * `window.wiki` that answers from the lint fixture topics. Lint replies are
  * the helper's `lint.run` shape built from `lint-expected.json`, the list the
  * Python suite checks against `adversarial-wiki lint` on the same fixtures,
@@ -126,7 +126,7 @@ function mount(options: MountOptions = {}) {
     document: doc,
     api,
     openPage: (side, page) => {
-      library.selectSection('wiki');
+      library.selectSection('wiki', true);
       library.selectTab(side);
       void library.openPage(side, page);
     },
@@ -149,7 +149,7 @@ async function openHealth(m: ReturnType<typeof mount>, topic: string): Promise<v
   await m.library.reload();
   await settle();
   await m.library.openTopic(topic);
-  m.click(m.$('#tab-health'));
+  m.click(m.$('#go-health'));
   await settle();
 }
 
@@ -158,15 +158,23 @@ function shownIssues(m: ReturnType<typeof mount>, side: WikiSide): string[] {
 }
 
 describe('Health tab (renderer, jsdom)', () => {
-  it('has a Health tab after Debates, reachable with the arrow keys', async () => {
+  it('is one click from Both sides, under a plain label, with Back returning there', async () => {
     const m = mount();
-    const tabs = m.$$('.tab-strip [role="tab"]').map((t) => t.id);
-    assert.deepEqual(tabs, ['tab-overview', 'tab-wiki', 'tab-compile', 'tab-debates', 'tab-health']);
-    m.$('#tab-debates')!.dispatchEvent(new m.dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await m.library.reload();
+    await m.library.openTopic('lint-clean');
+    await settle();
+    const go = m.$('#go-health') as HTMLButtonElement;
+    assert.equal(go.textContent, 'Check for issues');
+    assert.equal(m.$('#topic-nav')!.hidden, false);
+    m.click(go);
     assert.equal(m.library.section, 'health');
     assert.equal(m.$('#health-tab-panel')!.hidden, false);
-    m.$('#tab-health')!.dispatchEvent(new m.dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    assert.equal(m.$('#health-title')!.textContent, 'Check for issues');
+    assert.equal(m.doc.activeElement, m.$('#health-title'), 'the screen heading takes the focus');
+    assert.equal(m.$('#topic-nav')!.hidden, true);
+    m.click(m.$('#topic-back'));
     assert.equal(m.library.section, 'overview');
+    assert.equal(m.doc.activeElement, go, 'back on Both sides, the button that opened the screen has the focus');
   });
 
   for (const topic of Object.keys(EXPECTED)) {
@@ -185,23 +193,24 @@ describe('Health tab (renderer, jsdom)', () => {
           issues.length === 0 ? HEALTH_MESSAGES.sidePassed : HEALTH_MESSAGES.sideFailed(issues.length),
         );
         assert.deepEqual(shownIssues(m, side), issues.map((i) => i.message));
-        // Exactly the issues about an existing page have an Open button for that page.
+        // Exactly the issues about an existing page have a Go to page button for that page.
         const buttons = m.$$(`#health-issues-${side} .health-issue`).map((li) => li.querySelector('button')?.dataset['page'] ?? null);
         assert.deepEqual(buttons, issues.map((i) => i.page));
       }
-      // The sidebar dot follows the check.
-      const dot = m.$$('.topic-item').find((b) => b.dataset['topic'] === topic)!.querySelector('.lint-dot')!;
-      assert.equal(dot.getAttribute('data-state'), total === 0 ? 'pass' : 'fail');
+      // The topic's entry in the library follows the check.
+      const state = m.$$('.topic-item').find((b) => b.dataset['topic'] === topic)!.querySelector('.topic-state')!;
+      assert.equal(state.getAttribute('data-check'), total === 0 ? 'pass' : 'fail');
+      assert.match(state.textContent ?? '', total === 0 ? /No issues found/ : new RegExp(`${total} issues? to check`));
     });
   }
 
-  it("opens an issue's page in the Wiki tab, on that issue's side", async () => {
+  it("opens an issue's page on the Both wikis screen, on that issue's side", async () => {
     const m = mount();
     m.library.setLayout('tabs');
     await openHealth(m, 'lint-manual');
     const open = m.$$('#health-issues-con .health-open').find((b) => b.dataset['page'] === 'hidden-costs.md');
-    assert.equal(open?.textContent, 'Open hidden-costs');
-    assert.equal(open?.getAttribute('aria-label'), 'Open hidden-costs.md in the Con wiki');
+    assert.equal(open?.textContent, 'Go to page');
+    assert.equal(open?.getAttribute('aria-label'), 'Go to hidden-costs in Side B');
     m.click(open!);
     await settle();
     assert.equal(m.library.section, 'wiki');
@@ -210,7 +219,8 @@ describe('Health tab (renderer, jsdom)', () => {
     assert.equal(m.library.currentPage('con'), 'hidden-costs.md');
     assert.match(m.$('#wiki-content-con')!.textContent ?? '', /Hidden Costs/);
 
-    m.click(m.$('#tab-health'));
+    m.click(m.$('#topic-back'));
+    m.click(m.$('#go-health'));
     await settle();
     m.click(m.$$('#health-issues-pro .health-open').find((b) => b.dataset['page'] === 'orphan-notes.md')!);
     await settle();
@@ -236,27 +246,33 @@ describe('Health tab (renderer, jsdom)', () => {
     assert.ok(shownIssues(m, 'pro').includes('Broken link in retention-gains.md: [[<img src=x onerror=alert(1)>]]'));
   });
 
-  it('checks when the tab is opened, again on Check again, and not while another tab is shown', async () => {
+  it('checks when the screen is opened, again on Check again, and not while another screen is shown', async () => {
     const m = mount();
     await m.library.reload();
     await settle();
     const before = m.lintCalls();
     await m.library.openTopic('lint-clean');
     await settle();
-    assert.equal(m.lintCalls(), before, 'no check while the Wiki tab is shown');
-    m.click(m.$('#tab-health'));
+    assert.equal(m.lintCalls(), before, 'no check while Both sides is shown');
+    m.click(m.$('#go-health'));
     await settle();
     assert.equal(m.lintCalls(), before + 1);
     // Leaving and coming back shows the same result without asking again.
-    m.click(m.$('#tab-wiki'));
-    m.click(m.$('#tab-health'));
+    m.click(m.$('#topic-back'));
+    m.click(m.$('#go-wiki'));
+    m.click(m.$('#topic-back'));
+    m.click(m.$('#go-health'));
     await settle();
     assert.equal(m.lintCalls(), before + 1);
     m.click(m.$('#health-run'));
     await settle();
     assert.equal(m.lintCalls(), before + 2);
-    // Another topic opened with the tab shown is checked at once.
+    // Another topic opens on Both sides, so it is checked when the screen is opened again.
     await m.library.openTopic('lint-empty');
+    await settle();
+    assert.equal(m.library.section, 'overview');
+    assert.equal(m.lintCalls(), before + 2);
+    m.click(m.$('#go-health'));
     await settle();
     assert.equal(m.lintCalls(), before + 3);
     assert.deepEqual(shownIssues(m, 'con'), ['wiki/con/ does not exist']);
@@ -270,11 +286,13 @@ describe('Health tab (renderer, jsdom)', () => {
     m.release();
     await settle();
     await m.library.openTopic('lint-manual');
-    m.click(m.$('#tab-health'));
+    m.click(m.$('#go-health'));
     await settle();
     assert.equal(m.$('#health-status')!.textContent, HEALTH_MESSAGES.checking);
     assert.equal((m.$('#health-run') as HTMLButtonElement).disabled, true);
     await m.library.openTopic('lint-clean');
+    await settle();
+    m.click(m.$('#go-health'));
     await settle();
     m.release();
     await settle();

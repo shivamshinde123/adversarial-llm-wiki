@@ -1,7 +1,9 @@
 /**
- * The Sources and Compile tab: two drop zones (Pro, Con) for manual topics,
- * optional stance fields for auto topics, and Compile with a live step log,
- * a progress bar per side and Cancel.
+ * The Sources and building screen: two tinted halves (Side A, Side B) to
+ * drop or choose files for a topic built from the owner's files, optional
+ * side descriptions for a topic built by web research, and Build with a
+ * progress bar per side, Cancel (the previous wiki is kept) and every step
+ * under "Show every step".
  *
  * The main process does every check that matters (a dropped item must be a
  * regular `.md`, `.txt` or `.url` file) and chooses every failure message;
@@ -24,7 +26,7 @@ import {
 import type { WikiApi } from '../shared/renderer-api.ts';
 import { fileExtension, WIKI_SIDES, type TopicDetail, type TopicMode, type WikiSide } from '../shared/topics-contract.ts';
 
-const SIDE_LABEL: Readonly<Record<WikiSide, string>> = { pro: 'Pro', con: 'Con' };
+const SIDE_LABEL: Readonly<Record<WikiSide, string>> = { pro: 'Side A', con: 'Side B' };
 /** Lines kept in a topic's step log; older ones are dropped. */
 const MAX_LOG_LINES = 500;
 
@@ -37,27 +39,38 @@ const STEP_LABEL: Readonly<Record<number, string>> = {
   5: 'checking for contradictions',
 };
 
+/** Each side's progress line for the core's stages before step 1; the step log keeps the core's own text. */
+export const STAGE_LABEL: Readonly<Record<string, string>> = Object.freeze({
+  queries: 'Choosing what to search for',
+  search: 'Searching the web',
+  fetch: 'Reading the pages it found',
+  compile: 'Starting to build the wiki',
+});
+
 export const COMPILE_SCREEN_MESSAGES = Object.freeze({
-  offline: 'You are offline, so compiling is off. You can still add and remove sources.',
-  noKey: 'No API key is set, so compiling is off. Add your OpenRouter API key in Settings.',
-  noSources: 'Add at least one source file to the Pro or Con side to compile.',
-  running: 'Compiling… You can open other topics meanwhile.',
-  cancelling: 'Cancelling at the next step…',
-  succeeded: 'Compiled. Open the Wiki tab to read the new wikis.',
-  partly: 'Compiled, with one side skipped.',
+  offline: 'You are offline, so building is off. You can still add and remove sources.',
+  noKey: 'No API key is set, so building is off. Add your OpenRouter API key in Settings.',
+  noSources: 'Add at least one source file to Side A or Side B to build.',
+  running: 'Building… You can open other topics meanwhile.',
+  cancelling: 'Cancelling at the next step. The previous wiki is kept.',
+  succeeded: 'Built. Both sides now show the new wikis.',
+  partly: 'Built, with one side skipped.',
   addFailed: 'The files could not be added. Open the logs from Settings for details.',
   removeFailed: 'The file could not be removed. Open the logs from Settings for details.',
-  removeBusy: 'This topic is compiling. Remove sources when the compile has finished.',
+  removeBusy: 'This topic is being built. Remove sources when the build has finished.',
   topicGone: 'This topic no longer exists.',
   noFilesDropped: 'Drop files from your computer: links and text dragged from a web page cannot be added.',
-  startFailed: 'The compile could not start. Open the logs from Settings for details.',
-  modeManual: 'Manual topic: the wikis are compiled from the files you add below.',
-  modeAuto: 'Auto topic: the wikis are compiled from a web search.',
+  startFailed: 'The build could not start. Open the logs from Settings for details.',
+  modeManual: 'Built from your files: add files for each side below, then build.',
+  modeAuto: 'Built by web research: the app searches the web for each side.',
+  build: 'Build both sides',
+  rebuild: 'Rebuild both sides',
+  buildAuto: 'Search the web and build',
   truncated: (side: WikiSide, url: boolean) =>
     `The ${SIDE_LABEL[side]} files add up to more than ${SOURCE_CHAR_LIMIT.toLocaleString('en-US')} characters. ` +
-    `Only the first ${SOURCE_CHAR_LIMIT.toLocaleString('en-US')} characters of a side's sources are used when compiling` +
+    `Only the first ${SOURCE_CHAR_LIMIT.toLocaleString('en-US')} characters of a side's sources are used when building` +
     `${url ? ', including the pages its .url files list' : ''}.`,
-  urlNote: 'The pages listed in .url files are downloaded when you compile and count toward the 12,000-character limit.',
+  urlNote: 'The pages listed in .url files are downloaded when you build and count toward the 12,000-character limit.',
 });
 
 type Tone = 'info' | 'ok' | 'error';
@@ -80,6 +93,8 @@ interface TopicState {
   drop: Record<WikiSide, { text: string; tone: Tone; rejected: string[] }>;
   /** Mode chosen for a never-compiled topic. */
   chosenMode: TopicMode;
+  /** Side descriptions typed for this topic's web research; kept per topic. */
+  descriptions: Record<WikiSide, string>;
 }
 
 export interface CompileScreenOptions {
@@ -91,6 +106,8 @@ export interface CompileScreenOptions {
   readonly onSourcesChanged?: (topic: string) => void | Promise<void>;
   /** `navigator.onLine`; defaults to online. */
   readonly online?: () => boolean;
+  /** Opens Settings; offered when no API key is set. */
+  readonly openSettings?: () => void;
 }
 
 function byId<T extends Element>(doc: Document, id: string): T {
@@ -136,7 +153,7 @@ export class CompileScreen {
       list: byId<HTMLElement>(doc, `sources-${s}`),
       empty: byId<HTMLElement>(doc, `sources-empty-${s}`),
       truncation: byId<HTMLElement>(doc, `truncation-${s}`),
-      stance: byId<HTMLTextAreaElement>(doc, `stance-${s}`),
+      stance: byId<HTMLTextAreaElement>(doc, `side-name-${s}`),
       bar: byId<HTMLProgressElement>(doc, `progress-${s}`),
       barText: byId<HTMLElement>(doc, `progress-text-${s}`),
     });
@@ -146,6 +163,7 @@ export class CompileScreen {
       manual: byId<HTMLElement>(doc, 'compile-manual'),
       auto: byId<HTMLElement>(doc, 'compile-auto'),
       start: byId<HTMLButtonElement>(doc, 'compile-start'),
+      openSettings: byId<HTMLButtonElement>(doc, 'compile-open-settings'),
       cancel: byId<HTMLButtonElement>(doc, 'compile-cancel'),
       blocked: byId<HTMLElement>(doc, 'compile-blocked'),
       progress: byId<HTMLElement>(doc, 'compile-progress'),
@@ -178,6 +196,25 @@ export class CompileScreen {
     return this.#states.get(topic.toLowerCase())?.running ?? false;
   }
 
+  /** Why Build is off for the shown topic, or null when it can start. */
+  blockedReason(): string | null {
+    const topic = this.#topic;
+    if (topic === null) return null;
+    const state = this.#state(topic.name);
+    if (state.running) return null;
+    const hasSources = WIKI_SIDES.some((side) => topic.sides[side].sources.length > 0);
+    if (!this.#online) return COMPILE_SCREEN_MESSAGES.offline;
+    if (!this.#keyConfigured) return COMPILE_SCREEN_MESSAGES.noKey;
+    if (this.#mode() === 'manual' && !hasSources) return COMPILE_SCREEN_MESSAGES.noSources;
+    return null;
+  }
+
+  /** Fills the side descriptions of a topic built by web research, as the start screen asked. */
+  setSideDescriptions(topic: string, pro: string | null, con: string | null): void {
+    this.#state(topic).descriptions = { pro: pro ?? '', con: con ?? '' };
+    if (this.#isShown(topic)) this.#renderDescriptions(this.#state(topic));
+  }
+
   // -- state -------------------------------------------------------------------------
 
   #state(topic: string): TopicState {
@@ -193,6 +230,7 @@ export class CompileScreen {
         result: null,
         drop: { pro: { text: '', tone: 'info', rejected: [] }, con: { text: '', tone: 'info', rejected: [] } },
         chosenMode: 'auto',
+        descriptions: { pro: '', con: '' },
       };
       this.#states.set(key, state);
     }
@@ -226,10 +264,15 @@ export class CompileScreen {
     ui.manual.hidden = mode !== 'manual';
     ui.auto.hidden = mode !== 'auto';
     for (const side of WIKI_SIDES) this.#renderSources(side);
+    this.#renderDescriptions(state);
     this.#renderDrop('pro', state);
     this.#renderDrop('con', state);
     this.#renderJob(state);
     this.#renderActions();
+  }
+
+  #renderDescriptions(state: TopicState): void {
+    for (const side of WIKI_SIDES) this.#ui.side[side].stance.value = state.descriptions[side];
   }
 
   #renderSources(side: WikiSide): void {
@@ -325,19 +368,20 @@ export class CompileScreen {
     if (topic === null) return;
     const state = this.#state(topic.name);
     const mode = this.#mode();
-    const hasSources = WIKI_SIDES.some((side) => topic.sides[side].sources.length > 0);
-    let blocked: string | null = null;
-    if (!state.running) {
-      if (!this.#online) blocked = COMPILE_SCREEN_MESSAGES.offline;
-      else if (!this.#keyConfigured) blocked = COMPILE_SCREEN_MESSAGES.noKey;
-      else if (mode === 'manual' && !hasSources) blocked = COMPILE_SCREEN_MESSAGES.noSources;
-    }
+    const blocked = this.blockedReason();
+    ui.start.textContent =
+      mode === 'auto' && !topic.compiled.pro && !topic.compiled.con
+        ? COMPILE_SCREEN_MESSAGES.buildAuto
+        : topic.compiled.pro || topic.compiled.con
+          ? COMPILE_SCREEN_MESSAGES.rebuild
+          : COMPILE_SCREEN_MESSAGES.build;
     ui.start.disabled = state.running || blocked !== null;
     ui.start.hidden = state.running;
     ui.cancel.hidden = !state.running;
     ui.cancel.disabled = state.cancelling;
     ui.blocked.hidden = blocked === null;
     ui.blocked.textContent = blocked ?? '';
+    ui.openSettings.hidden = blocked !== COMPILE_SCREEN_MESSAGES.noKey || this.#options.openSettings === undefined;
     for (const side of WIKI_SIDES) {
       ui.side[side].choose.disabled = state.running;
       ui.side[side].stance.disabled = state.running;
@@ -373,11 +417,14 @@ export class CompileScreen {
           progress.state = 'done';
           progress.step = 5;
           progress.text = 'Done: the new wiki has replaced the old one';
-        } else if (progress.state === 'waiting') {
-          progress.state = 'working';
-          progress.text = event.message ?? 'Working';
-        } else if (progress.step === 0 && event.message) {
-          progress.text = event.message;
+        } else {
+          const label = event.name === null ? undefined : STAGE_LABEL[event.name];
+          if (progress.state === 'waiting') {
+            progress.state = 'working';
+            progress.text = label ?? 'Working';
+          } else if (progress.step === 0) {
+            progress.text = label ?? progress.text;
+          }
         }
       }
       if (event.message) this.#log(state, prefix(side) + event.message, 'info');
@@ -409,7 +456,9 @@ export class CompileScreen {
     const state = this.#state(topic.name);
     if (state.running) return;
     const mode = this.#mode();
-    const stance = (side: WikiSide) => (mode === 'auto' ? this.#ui.side[side].stance.value : null);
+    // The fields show this topic's descriptions; take what is in them now.
+    for (const side of WIKI_SIDES) state.descriptions[side] = this.#ui.side[side].stance.value;
+    const stance = (side: WikiSide) => (mode === 'auto' ? state.descriptions[side] : null);
     state.running = true;
     state.cancelling = false;
     state.shown = true;
@@ -548,6 +597,7 @@ export class CompileScreen {
     const ui = this.#ui;
     ui.start.addEventListener('click', () => void this.start());
     ui.cancel.addEventListener('click', () => void this.cancel());
+    ui.openSettings.addEventListener('click', () => this.#options.openSettings?.());
     for (const input of ui.modeChoice.querySelectorAll('input[name="compile-mode"]')) {
       input.addEventListener('change', () => {
         const topic = this.#topic;
@@ -557,6 +607,10 @@ export class CompileScreen {
       });
     }
     for (const side of WIKI_SIDES) {
+      ui.side[side].stance.addEventListener('input', () => {
+        const topic = this.#topic;
+        if (topic !== null) this.#state(topic.name).descriptions[side] = ui.side[side].stance.value;
+      });
       const zone = ui.side[side].zone;
       ui.side[side].choose.addEventListener('click', () => void this.#choose(side));
       zone.addEventListener('dragover', (event) => {
@@ -585,7 +639,7 @@ export class CompileScreen {
 }
 
 function prefix(side: WikiSide | null): string {
-  return side === null ? '' : `[${SIDE_LABEL[side]}] `;
+  return side === null ? '' : `${SIDE_LABEL[side]}: `;
 }
 
 function say(target: HTMLElement, text: string, tone: Tone): void {

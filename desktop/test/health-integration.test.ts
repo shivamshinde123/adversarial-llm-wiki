@@ -1,8 +1,8 @@
 /**
- * The Health tab against the real Python helper, launched as the app
+ * The Check for issues screen against the real Python helper, launched as the app
  * launches it (`helperCommand`, not fake mode) and configured with no API
  * key: jsdom page -> window.wiki -> IPC handlers -> TopicsService -> helper
- * over its pipes. For every lint fixture topic, what the tab shows must be
+ * over its pipes. For every lint fixture topic, what the screen shows must be
  * what `adversarial-wiki lint --topic <t>` prints for the same folder: the
  * same pass or fail per side and the same issues in the same order, and the
  * exit code must agree with the overall result. Lint makes no model or
@@ -71,7 +71,7 @@ function cliLint(workDir: string, topicsDir: string, topic: string): { status: n
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Waits until the Health tab shows a finished result (the helper answers over real pipes). */
+/** Waits until Check for issues shows a finished result (the helper answers over real pipes). */
 async function waitForResult(doc: Document): Promise<void> {
   const status = doc.getElementById('health-status')!;
   for (let i = 0; i < 2000; i += 1) {
@@ -79,10 +79,10 @@ async function waitForResult(doc: Document): Promise<void> {
     if (text !== '' && text !== HEALTH_MESSAGES.checking) return;
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  assert.fail('the Health tab did not finish');
+  assert.fail('Check for issues did not finish');
 }
 
-describe('Health tab against the real helper, with no API key', { skip: python === null ? 'no Python with adversarial_wiki found' : false, timeout: 180_000 }, () => {
+describe('Check for issues against the real helper, with no API key', { skip: python === null ? 'no Python with adversarial_wiki found' : false, timeout: 180_000 }, () => {
   let workDir = '';
   let topicsDir = '';
   let helper: HelperProcess;
@@ -112,7 +112,7 @@ describe('Health tab against the real helper, with no API key', { skip: python =
       getAppInfo: () => { throw new Error('unused'); },
       openExternal: async () => false,
       openLogs: async () => false,
-      // Settings, compile and debates are never reached from the Health tab.
+      // Settings, compile and debates are never reached from Check for issues.
       settings: {} as SettingsHandlers,
       topics: new TopicsService({ helper: () => helper }),
       compile: {} as CompileHandlers,
@@ -149,19 +149,20 @@ describe('Health tab against the real helper, with no API key', { skip: python =
       document: doc,
       api,
       openPage: (side, page) => {
-        library.selectSection('wiki');
+        library.selectSection('wiki', true);
         library.selectTab(side);
         void library.openPage(side, page);
       },
     });
     await library.reload();
-    library.selectSection('health');
 
     const topics = readdirSync(topicsDir).sort();
     assert.deepEqual(topics, ['lint-auto', 'lint-clean', 'lint-empty', 'lint-manual']);
     for (const topic of topics) {
       const cli = cliLint(workDir, topicsDir, topic);
+      // A topic opens on Both sides; the check runs when its screen opens.
       await library.openTopic(topic);
+      library.selectSection('health', true);
       await waitForResult(doc);
       for (let i = 0; i < 5; i += 1) await flush();
 
@@ -173,7 +174,7 @@ describe('Health tab against the real helper, with no API key', { skip: python =
         assert.equal(root.getAttribute('data-state'), cli.sides[side].passed ? 'pass' : 'fail', `${topic} ${side}`);
         const shown = [...root.querySelectorAll('.health-issue-text')].map((e) => e.textContent);
         assert.deepEqual(shown, cli.sides[side].issues, `${topic} ${side}`);
-        // Every Open button names a page of that side that the wiki reader can open.
+        // Every Go to page button names a page of that side that the wiki reader can open.
         for (const button of root.querySelectorAll<HTMLButtonElement>('.health-open')) {
           const page = await api.topics.readPage(topic, side, button.dataset['page']!);
           assert.equal(page.found, true, `${topic} ${side} ${button.dataset['page']}`);
@@ -181,8 +182,9 @@ describe('Health tab against the real helper, with no API key', { skip: python =
       }
     }
 
-    // An issue's Open button shows its page in the Wiki tab.
+    // An issue's Go to page button shows its page in Both wikis.
     await library.openTopic('lint-auto');
+    library.selectSection('health', true);
     await waitForResult(doc);
     const open = [...doc.querySelectorAll<HTMLButtonElement>('#health-issues-pro .health-open')].find((b) => b.dataset['page'] === 'cited-claims.md');
     assert.ok(open);

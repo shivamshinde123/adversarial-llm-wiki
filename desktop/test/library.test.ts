@@ -11,7 +11,7 @@ import {
   type TopicSummary,
   type WikiSide,
 } from '../src/shared/topics-contract.ts';
-import { DEFAULT_LAYOUT, Library, LIBRARY_MESSAGES } from '../src/renderer/library.ts';
+import { DEFAULT_LAYOUT, Library, LIBRARY_MESSAGES, type CreatedTopic } from '../src/renderer/library.ts';
 import { createWikiRenderer, routeLinkClick } from '../src/renderer/wiki-markdown.ts';
 import { materializeCliTopics } from './fixtures/cli-topics.ts';
 
@@ -32,7 +32,7 @@ function pagesOf(dir: string): string[] {
 }
 
 /** Answers the topic channels from the fixture folder, as main + helper would after parsing. */
-function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) {
+function fixtureInvoke(options: { failList?: boolean; failPage?: string; list?: TopicSummary[] } = {}) {
   const calls: Array<[IpcChannel, unknown[]]> = [];
   const created: TopicSummary[] = [];
   const summary = (name: string): TopicSummary => {
@@ -51,6 +51,7 @@ function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) 
     switch (channel) {
       case IPC_CHANNELS.topicsList:
         if (options.failList) throw new Error('The request could not be completed');
+        if (options.list) return { topics: options.list };
         return { topics: [...readdirSync(TOPICS).sort().map(summary), ...created] };
       case IPC_CHANNELS.topicsGet: {
         const name = String(args[0]);
@@ -102,12 +103,14 @@ function mount(options: Parameters<typeof fixtureInvoke>[0] = {}, storage: Map<s
   const { calls, invoke } = fixtureInvoke(options);
   const api: WikiApi = createRendererApi(invoke);
   const opened: string[] = [];
+  const created: CreatedTopic[] = [];
   const library = new Library({
     document: doc,
     api,
     renderer: createWikiRenderer(dom.window as never),
     storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => void storage.set(k, v) },
     onTopicShown: (topic) => void shown.push(topic?.name ?? null),
+    onCreated: (topic) => void created.push(topic),
   });
   doc.addEventListener('click', (event) => {
     routeLinkClick(event, { openPage: (side, page) => void library.openPage(side, page), openExternal: (url) => opened.push(url) });
@@ -118,26 +121,41 @@ function mount(options: Parameters<typeof fixtureInvoke>[0] = {}, storage: Map<s
     assert.ok(element, 'element to click');
     element.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
   };
-  return { dom, doc, library, calls, opened, $, $$, click, storage };
+  return { dom, doc, library, calls, opened, created, $, $$, click, storage };
 }
 
 describe('topic library (renderer, jsdom)', () => {
-  it('lists CLI topics with mode badge, last compiled and lint dot', async () => {
+  it('lists topics most recently built first, each with its state in plain words', async () => {
     const { library, $$ } = mount();
     await library.reload();
     await settle();
     const rows = $$('.topic-item').map((item) => [
       item.querySelector('.topic-name')?.textContent,
-      item.querySelector('.badge')?.textContent,
-      item.querySelector('.topic-compiled')?.textContent,
-      item.querySelector('.lint-dot')?.getAttribute('data-state'),
+      item.querySelector('.topic-state')?.textContent,
+      item.querySelector('.topic-state')?.getAttribute('data-check'),
     ]);
     assert.deepEqual(rows, [
-      ['ai-regulation', 'Auto', 'Compiled 2026-04-09', 'pass'],
-      ['fresh-topic', 'Manual', 'Not compiled', 'none'],
-      ['remote-work', 'Manual', 'Compiled 2026-04-09', 'fail'],
+      ['ai-regulation', 'From the web · Built Apr 9, 2026 · No issues found', 'pass'],
+      ['remote-work', 'From your files · Built Apr 9, 2026 · 1 issue to check', 'fail'],
+      ['fresh-topic', 'From your files · Not built yet', 'none'],
     ]);
-    assert.equal($$('.lint-dot')[2]!.getAttribute('aria-label'), 'Wiki check found 1 issue');
+    // No sidebar, dots or badges: the start screen holds the list.
+    assert.equal($$('.lint-dot, .badge, .sidebar, .tab-strip, dialog').length, 0);
+  });
+
+  it('says when a topic is being built, has one side missing, or has debates', async () => {
+    const list: TopicSummary[] = [
+      { name: 'busy', mode: 'auto', compiled: { pro: true, con: true }, lastCompiled: '2026-05-01T08:00:00Z', debates: 0, busy: true },
+      { name: 'half', mode: 'manual', compiled: { pro: true, con: false }, lastCompiled: '2026-04-30T08:00:00Z', debates: 2, busy: false },
+      { name: 'new', mode: null, compiled: { pro: false, con: false }, lastCompiled: null, debates: 0, busy: false },
+    ];
+    const { library, $$ } = mount({ list });
+    await library.reload();
+    await settle();
+    assert.deepEqual(
+      $$('.topic-state').map((e) => e.textContent),
+      ['From the web · Building now', 'From your files · Built Apr 30, 2026 · Side B not built yet · No issues found · 2 debates', 'Not built yet'],
+    );
   });
 
   it('opens a topic at each side’s index and follows [[wiki-links]] inside the app', async () => {
@@ -247,12 +265,11 @@ describe('topic library (renderer, jsdom)', () => {
     assert.equal($('#topic-empty')?.textContent, LIBRARY_MESSAGES.topicGone);
   });
 
-  it('new-topic dialog rejects invalid and Windows reserved names with the core message', async () => {
-    const { library, $, click, doc, dom, calls } = mount();
+  it('the start form rejects invalid and Windows reserved names with the core message', async () => {
+    const { library, $, doc, dom, calls } = mount();
     await library.reload();
-    click($('#new-topic'));
-    const dialog = $('#new-topic-dialog')!;
-    assert.ok(dialog.hasAttribute('open'));
+    assert.equal($('#start-view')!.hidden, false);
+    assert.equal($('#start-title')!.textContent, 'What are you deciding?');
     const input = $('#new-topic-name') as HTMLInputElement;
     const message = $('#new-topic-message')!;
     const create = $('#new-topic-create') as HTMLButtonElement;
@@ -260,6 +277,7 @@ describe('topic library (renderer, jsdom)', () => {
       input.value = value;
       input.dispatchEvent(new dom.window.Event('input'));
     };
+    assert.equal(create.disabled, true, 'nothing to send yet');
     for (const [name, expected] of [
       ['CON', "topic 'CON' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"],
       ['lpt1.md', "topic 'lpt1.md' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"],
@@ -282,61 +300,107 @@ describe('topic library (renderer, jsdom)', () => {
     doc.getElementById('new-topic-form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
     await settle();
     assert.equal(message.textContent, "Topic 'Remote-Work' already exists.");
-    assert.ok(dialog.hasAttribute('open'));
-
-    type('  Space Policy ');
-    (doc.querySelector('input[name="mode"][value="auto"]') as HTMLInputElement).checked = true;
-    doc.getElementById('new-topic-form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
-    await settle();
-    assert.equal(dialog.hasAttribute('open'), false);
-    const createCall = calls.filter(([c]) => c === IPC_CHANNELS.topicsCreate).at(-1);
-    assert.deepEqual(createCall?.[1], ['Space Policy', 'auto']);
-    assert.equal(library.selectedTopic, 'Space Policy');
-    assert.ok($('.topic-item[data-topic="Space Policy"][aria-current="true"]'));
+    assert.equal($('#start-view')!.hidden, false);
   });
 
-  it('switches between the Both sides, Wiki and Sources and Compile tabs and tells the tab which topic is open', async () => {
+  it('starts web research with optional sides, or a topic from your own files', async () => {
+    const { library, $, doc, dom, calls, created } = mount();
+    await library.reload();
+    const input = $('#new-topic-name') as HTMLInputElement;
+    const create = $('#new-topic-create') as HTMLButtonElement;
+    const submit = async () => {
+      doc.getElementById('new-topic-form')!.dispatchEvent(new dom.window.Event('submit', { cancelable: true }));
+      await settle();
+    };
+    // Web research is the first choice, with optional side descriptions.
+    assert.equal((doc.querySelector('input[name="mode"][value="auto"]') as HTMLInputElement).checked, true);
+    assert.equal($('#new-topic-sides')!.hidden, false);
+    assert.equal(create.textContent, LIBRARY_MESSAGES.startAuto);
+    assert.equal($('#new-topic-explain')!.textContent, LIBRARY_MESSAGES.explainAuto);
+
+    input.value = '  Space Policy ';
+    input.dispatchEvent(new dom.window.Event('input'));
+    ($('#new-side-pro') as HTMLInputElement).value = 'x'.repeat(2001);
+    await submit();
+    assert.equal($('#new-topic-message')!.textContent, LIBRARY_MESSAGES.sideTooLong);
+    assert.equal(calls.some(([c]) => c === IPC_CHANNELS.topicsCreate), false);
+    ($('#new-side-pro') as HTMLInputElement).value = '  it funds research  ';
+    ($('#new-side-con') as HTMLInputElement).value = '   ';
+    await submit();
+    assert.deepEqual(calls.filter(([c]) => c === IPC_CHANNELS.topicsCreate).at(-1)?.[1], ['Space Policy', 'auto']);
+    assert.deepEqual(created, [{ name: 'Space Policy', mode: 'auto', proStance: 'it funds research', conStance: null }]);
+    assert.equal(library.selectedTopic, 'Space Policy');
+    assert.equal(library.showingTopic, true);
+    assert.equal($('#start-view')!.hidden, true);
+    assert.equal($('#topic-title')!.textContent, 'Space Policy');
+    assert.ok($('.topic-item[data-topic="Space Policy"][aria-current="true"]'));
+    assert.equal(input.value, '', 'the form is cleared for the next topic');
+
+    // Own files: no side descriptions (they apply to web research only).
+    library.showStart();
+    const manual = doc.querySelector('input[name="mode"][value="manual"]') as HTMLInputElement;
+    manual.checked = true;
+    manual.dispatchEvent(new dom.window.Event('change'));
+    assert.equal($('#new-topic-sides')!.hidden, true);
+    assert.equal(create.textContent, LIBRARY_MESSAGES.startManual);
+    input.value = 'Office Plants';
+    input.dispatchEvent(new dom.window.Event('input'));
+    ($('#new-side-pro') as HTMLInputElement).value = 'ignored';
+    await submit();
+    assert.deepEqual(calls.filter(([c]) => c === IPC_CHANNELS.topicsCreate).at(-1)?.[1], ['Office Plants', 'manual']);
+    assert.deepEqual(created.at(-1), { name: 'Office Plants', mode: 'manual', proStance: null, conStance: null });
+  });
+
+  it('opens each screen of a topic in one click from Both sides, with Back, and returns to all topics', async () => {
     const shown: Array<string | null> = [];
-    const { library, $, click, calls } = mount({}, new Map(), shown);
+    const { library, $, click, doc, calls } = mount({}, new Map(), shown);
     await library.reload();
     await library.openTopic('remote-work');
     await settle();
-    // A topic opens on the Both sides view.
+    // A topic opens on the Both sides view, with plain buttons for its other screens.
     assert.equal(library.section, 'overview');
+    assert.equal($('#start-view')!.hidden, true);
+    assert.equal($('#topic-view')!.hidden, false);
     assert.equal($('#overview-tab-panel')!.hidden, false);
-    assert.equal($('#wiki-tab-panel')!.hidden, true);
-    click($('#tab-wiki'));
-    assert.equal(library.section, 'wiki');
-    assert.equal($('#overview-tab-panel')!.hidden, true);
-    assert.equal($('#compile-tab-panel')!.hidden, true);
-    click($('#tab-compile'));
-    assert.equal(library.section, 'compile');
-    assert.equal($('#compile-tab-panel')!.hidden, false);
-    assert.equal($('#wiki-tab-panel')!.hidden, true);
-    assert.equal($('#tab-compile')!.getAttribute('aria-selected'), 'true');
-    assert.equal($('#tab-wiki')!.tabIndex, -1);
+    assert.equal($('#topic-back')!.hidden, true);
+    assert.deepEqual(
+      [...doc.querySelectorAll('#topic-nav button')].map((b) => b.textContent),
+      ['Read both wikis', 'Sources and building', 'Past debates', 'Check for issues'],
+    );
+    assert.equal(doc.querySelectorAll('[role="tablist"]:not(#wiki-side-tabs)').length, 0, 'no tab strip');
+    for (const [button, section, title] of [
+      ['#go-wiki', 'wiki', 'Both wikis'],
+      ['#go-compile', 'compile', 'Sources and building'],
+      ['#go-debates', 'debates', 'Past debates'],
+      ['#go-health', 'health', 'Check for issues'],
+    ] as const) {
+      click($(button));
+      assert.equal(library.section, section);
+      assert.equal($(`#${section}-tab-panel`)!.hidden, false);
+      assert.equal($('#overview-tab-panel')!.hidden, true);
+      assert.equal($('#topic-nav')!.hidden, true);
+      assert.equal($('#topic-back')!.hidden, false);
+      assert.equal(doc.activeElement?.textContent, title, 'the screen heading has the focus');
+      click($('#topic-back'));
+      assert.equal(library.section, 'overview');
+      assert.equal(doc.activeElement, $(button), 'Back returns the focus to the button that opened the screen');
+    }
+    // Every screen that shows both sides names them for this topic.
+    assert.equal($('#wiki-heading-pro')!.textContent, 'Side A, for remote-work');
+    assert.equal($('#health-heading-con')!.textContent, 'Side B, against remote-work');
     // null while the topic loads, then the topic.
     assert.deepEqual(shown, [null, 'remote-work']);
-    click($('#tab-debates'));
-    assert.equal(library.section, 'debates');
-    assert.equal($('#debates-tab-panel')!.hidden, false);
-    assert.equal($('#compile-tab-panel')!.hidden, true);
-    // Arrow keys move through the five tabs and wrap around.
-    const key = (target: Element, k: string) => target.dispatchEvent(new (target.ownerDocument.defaultView!.KeyboardEvent)('keydown', { key: k, bubbles: true }));
-    key($('#tab-debates')!, 'ArrowRight');
-    assert.equal(library.section, 'health');
-    key($('#tab-health')!, 'ArrowRight');
-    assert.equal(library.section, 'overview');
-    key($('#tab-overview')!, 'ArrowRight');
-    assert.equal(library.section, 'wiki');
-    key($('#tab-wiki')!, 'ArrowLeft');
-    assert.equal(library.section, 'overview');
-    key($('#tab-overview')!, 'ArrowLeft');
-    assert.equal(library.section, 'health');
-    key($('#tab-health')!, 'ArrowLeft');
-    assert.equal(library.section, 'debates');
-    key($('#tab-debates')!, 'ArrowLeft');
+
+    // Opening another topic starts on its Both sides view; reopening the same one keeps the screen.
+    library.selectSection('compile');
+    await library.openTopic('remote-work');
     assert.equal(library.section, 'compile');
+    await library.openTopic('ai-regulation');
+    assert.equal(library.section, 'overview');
+    await library.openTopic('remote-work');
+    await settle();
+    shown.length = 0;
+    shown.push(null, 'remote-work');
 
     // Refreshing after a source change reloads only the topic's details, not its pages.
     const before = calls.filter(([channel]) => channel === IPC_CHANNELS.topicsReadPage).length;
@@ -345,9 +409,19 @@ describe('topic library (renderer, jsdom)', () => {
     assert.equal(calls.filter(([channel]) => channel === IPC_CHANNELS.topicsReadPage).length, before);
     await library.refreshTopic('another-topic');
     assert.equal(shown.length, 3, 'only the open topic is refreshed');
+
+    // All topics closes the topic and shows the start screen again.
+    library.showStart(true);
+    assert.equal($('#start-view')!.hidden, false);
+    assert.equal($('#topic-view')!.hidden, true);
+    assert.equal(library.selectedTopic, null);
+    assert.equal(library.showingTopic, false);
+    assert.equal(shown.at(-1), null);
+    assert.equal(doc.activeElement, $('#start-title'));
+    assert.equal($('.topic-item[aria-current="true"]'), null);
   });
 
-  it('switches between side-by-side and tabs and remembers the choice', async () => {
+  it('switches between side by side and one at a time and remembers the choice', async () => {
     const storage = new Map<string, string>();
     const { library, $, click } = mount({}, storage);
     assert.equal(DEFAULT_LAYOUT, 'split');

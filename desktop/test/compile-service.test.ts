@@ -239,7 +239,7 @@ describe('compile jobs', () => {
     if (result.ok) return;
     assert.equal(result.reason, 'cancelled');
     assert.deepEqual(result.replaced, ['pro']);
-    assert.equal(result.message, `${COMPILE_MESSAGES.cancelled} The Pro wiki had already been rebuilt; the Con wiki was kept as it was.`);
+    assert.equal(result.message, `${COMPILE_MESSAGES.cancelled} The Side A wiki had already been rebuilt; the Side B wiki was kept as it was.`);
     assert.deepEqual(cancels, ['m1']);
     assert.deepEqual(await svc.cancel('remote work'), { cancelling: false });
   });
@@ -291,7 +291,7 @@ describe('compile jobs', () => {
 
   it('says which wikis a stopped compile kept', () => {
     assert.equal(keptNote(new Set()), 'Both wikis were kept as they were.');
-    assert.equal(keptNote(new Set(['con'])), 'The Con wiki had already been rebuilt; the Pro wiki was kept as it was.');
+    assert.equal(keptNote(new Set(['con'])), 'The Side B wiki had already been rebuilt; the Side A wiki was kept as it was.');
     assert.equal(keptNote(new Set(['pro', 'con'])), 'Both wikis had already been rebuilt.');
   });
 });

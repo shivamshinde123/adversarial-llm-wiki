@@ -22,11 +22,8 @@
   --warning-bg: #FFF4D6;
   --warning-fg: #5C4100;
 
-  /* Names the screens restyled in issue #52 still use. */
+  /* Muted text on white; a tinted half sets it to its own muted color. */
   --muted: var(--muted-a);
-  --border: var(--rule-a);
-  --surface: var(--page);
-  --accent: var(--ink);
 
   font-family: "Segoe UI", "Noto Sans", sans-serif;
   font-size: 17px;
@@ -132,31 +129,40 @@ h1 {
 }
 
 h2 {
-  margin: 0 0 1rem;
-  font-size: 1.35rem;
+  margin: 0 0 12px;
+  font-size: 20px;
   font-weight: 600;
 }
 
 h3 {
-  margin: 1.5rem 0 0.5rem;
-  font-size: 1.05rem;
+  margin: 20px 0 8px;
+  font-size: 17px;
   font-weight: 600;
 }
 
+[tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* Every control is a pill: 1.5px #111 border, 22px radius, at least 44px tall. */
 button {
-  min-height: 36px;
-  padding: 0 16px;
+  min-height: 44px;
+  padding: 0 18px;
   background: transparent;
   border: 1.5px solid var(--ink);
   border-radius: 22px;
   cursor: pointer;
 }
 
+/* Black primary pill, as the Send button of the design. */
 button.primary {
+  min-height: 52px;
+  padding: 0 26px;
   color: var(--page);
   font-weight: 600;
   background: var(--ink);
-  border-color: var(--ink);
+  border: 0;
+  border-radius: 26px;
 }
 
 button.danger {
@@ -170,10 +176,11 @@ button:disabled {
 }
 
 input[type="password"],
-input[type="text"] {
+input[type="text"],
+.pill-input {
   box-sizing: border-box;
   width: 100%;
-  min-height: 44px;
+  min-height: 52px;
   padding: 0 18px;
   background: var(--page);
   border: 2px solid var(--ink);
@@ -182,10 +189,13 @@ input[type="text"] {
 
 textarea {
   box-sizing: border-box;
-  padding: 10px 16px;
+  display: block;
+  width: 100%;
+  padding: 12px 18px;
   background: var(--page);
-  border: 1.5px solid var(--ink);
-  border-radius: 16px;
+  border: 2px solid var(--ink);
+  border-radius: 22px;
+  resize: vertical;
 }
 
 input[aria-invalid="true"] {
@@ -194,20 +204,18 @@ input[aria-invalid="true"] {
 
 label {
   display: block;
-  margin: 0.5rem 0 0.25rem;
+  margin: 16px 0 8px;
   font-weight: 600;
 }
 
 fieldset {
-  margin: 0 0 1.25rem;
-  padding: 0.75rem 1.25rem 1rem;
-  border: 1px solid var(--rule-a);
-  border-radius: 20px;
-  background: var(--page);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 legend {
-  padding: 0 0.4rem;
+  padding: 0;
   font-weight: 600;
 }
 
@@ -220,8 +228,9 @@ code {
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0.75rem 0 0;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0 0;
 }
 
 .status {
@@ -231,7 +240,7 @@ code {
 
 .message {
   min-height: 1.45em;
-  margin: 0.5rem 0 0;
+  margin: 8px 0 0;
 }
 
 .message[data-tone="ok"] {
@@ -244,7 +253,7 @@ code {
 
 .warning,
 .notice {
-  padding: 0.6rem 0.9rem;
+  padding: 12px 18px;
   border-radius: 12px;
   color: var(--warning-fg);
   background: var(--warning-bg);
@@ -255,237 +264,368 @@ code {
   color: var(--muted);
 }
 
-.section-head {
+/* A choice between two options, as a row of pills; the checked one is black. */
+.choice-pills {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.choice-pills legend {
+  margin-bottom: 8px;
+  float: left;
+  width: 100%;
+}
+
+label.choice {
+  position: relative;
+  display: inline-flex;
+  margin: 0;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+label.choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+label.choice span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1.5px solid var(--ink);
+  border-radius: 22px;
+}
+
+label.choice input:checked + span {
+  color: var(--page);
+  font-weight: 600;
+  background: var(--ink);
+}
+
+label.choice input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+label.choice input:disabled + span {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* -- screens ------------------------------------------------------------------- */
+
+/* A screen's heading: big type, centred, like the question of the topic view. */
+.screen-title {
+  margin: 0;
+  padding: 20px 40px 28px;
+  font-size: clamp(32px, 4.4vw, 52px);
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.screen-lede {
+  max-width: 44rem;
+  margin: 0 auto 24px;
+  padding: 0 40px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.screen-lede:empty {
+  display: none;
+}
+
+/* Content that sits in the page's margins, between full-width tinted halves. */
+.screen-body {
+  margin-inline: 40px;
+}
+
+.screen-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 8px 0 0;
+}
+
+/* Side A and Side B as two tinted halves, edge to edge, on every screen that shows both. */
+.side-panels {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 16px 0;
+}
+
+.side-panel {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 28px 40px 32px;
+}
+
+.side-panel[data-side="pro"] {
+  --rule: var(--rule-a);
+  --muted: var(--muted-a);
+  --muted-side: var(--muted-a);
+  background: var(--side-a);
+}
+
+.side-panel[data-side="con"] {
+  --rule: var(--rule-b);
+  --muted: var(--muted-b);
+  --muted-side: var(--muted-b);
+  background: var(--side-b);
+}
+
+.side-panel > .half-title,
+.side-panel > label {
+  margin: 0;
+}
+
+.side-panel .message {
+  margin: 0;
+}
+
+.side-panel .message:empty {
+  display: none;
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 12px 24px;
 }
 
-/* -- settings and first run ---------------------------------------------------- */
-
-.shell {
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 1rem max(40px, calc((100% - 44rem) / 2)) 4rem;
+.list-head h2 {
+  margin: 0;
 }
 
-/* -- topic library ---------------------------------------------------------------- */
+/* -- start screen and topic library --------------------------------------------- */
 
 .library {
-  display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr);
   min-height: 0;
-}
-
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  min-height: 0;
-  padding: 1rem;
   overflow-y: auto;
-  border-right: 1px solid var(--rule-a);
 }
 
-.sidebar-head {
+.start {
+  padding-bottom: 48px;
+}
+
+.start-form,
+.key-notice,
+.topic-library {
+  box-sizing: border-box;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+.start-form > label:first-child {
+  margin-top: 0;
+}
+
+.start-form .choice-pills {
+  margin-top: 16px;
+}
+
+.side-names {
   display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+}
+
+.side-name {
+  flex: 1 1 340px;
+  min-width: 0;
+}
+
+.side-name label {
+  font-weight: 400;
+}
+
+.start-form .hint,
+.start-form .message {
+  margin: 8px 0 0;
+}
+
+.start-form .message:empty {
+  display: none;
+}
+
+.key-notice {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px 24px;
+  width: calc(100% - 80px);
+  max-width: calc(52rem - 80px);
+  margin: 32px auto 0;
+  padding: 16px 24px;
 }
 
-.sidebar-head h2 {
+.key-notice p {
+  flex: 1 1 20rem;
   margin: 0;
-  font-size: 1.05rem;
 }
 
-.icon-button {
-  min-width: 36px;
-  min-height: 36px;
-  padding: 0;
-}
-
-.new-topic {
-  width: 100%;
-  min-height: 44px;
+.topic-library {
+  margin-top: 48px;
 }
 
 .topic-list {
-  margin: 0;
+  margin: 12px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .topic-item {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas: "dot name" "dot meta";
-  align-items: center;
-  column-gap: 0.55rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  box-sizing: border-box;
   width: 100%;
-  margin: 0 0 0.25rem;
-  padding: 0.45rem 0.75rem;
+  padding: 14px 0;
   text-align: left;
-  border-color: transparent;
-  border-radius: 14px;
+  border: 0;
+  border-top: 1px solid var(--rule-a);
+  border-radius: 0;
 }
 
-.topic-item:hover {
-  border-color: var(--rule-a);
-}
-
-.topic-item[aria-current="true"] {
-  background: var(--side-a);
-  border-color: var(--ink);
+.topic-item:hover .topic-name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .topic-name {
-  grid-area: name;
+  font-size: 20px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
-.topic-meta {
-  grid-area: meta;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+.topic-state {
   font-size: 15px;
   color: var(--muted);
 }
 
-.lint-dot {
-  grid-area: dot;
-  width: 0.65rem;
-  height: 0.65rem;
-  border-radius: 50%;
-  background: var(--rule-a);
+.topic-state[data-check="fail"] {
+  color: var(--ink);
 }
 
-.lint-dot[data-state="pass"] {
-  background: var(--ok);
+.project-link {
+  margin-top: 32px;
 }
 
-.lint-dot[data-state="fail"] {
-  background: var(--danger);
+/* -- a topic: the bar above every screen ----------------------------------------------- */
+
+.topic-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 8px 40px 0;
 }
 
-.lint-dot[data-state="unknown"] {
-  background: transparent;
-  border: 1px solid var(--muted);
-}
-
-.badge {
-  padding: 0 0.5rem;
-  font-size: 14px;
-  border: 1px solid var(--muted);
-  border-radius: 999px;
-}
-
-.topic-view {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-}
-
-.topic-view > .topic-empty,
-.topic-head,
-.tab-strip,
-#topic-detail > [role="tabpanel"]:not(#overview-tab-panel) {
-  margin-inline: 40px;
-}
-
-#topic-detail > [role="tabpanel"]:not(#overview-tab-panel) {
-  padding-bottom: 40px;
-}
-
-.topic-head {
+.topic-line {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.6rem;
-  margin-top: 1rem;
+  gap: 4px 12px;
+  margin: 0;
 }
 
-.topic-head h2 {
-  margin: 0;
-  font-size: 20px;
+.topic-title {
   overflow-wrap: anywhere;
 }
 
-.tab-strip,
+.topic-mode,
+.topic-compiled {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.topic-mode:empty {
+  display: none;
+}
+
+.topic-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+/* Plain text buttons, like the header's. */
+.topic-nav button {
+  min-height: 44px;
+  padding: 0 14px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+
+.topic-nav button:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.topic-empty {
+  margin: 32px 40px;
+  color: var(--muted);
+}
+
+.topic-screen {
+  padding-bottom: 48px;
+}
+
+/* -- Both wikis --------------------------------------------------------------------- */
+
+.wiki-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 40px;
+}
+
 .side-tabs,
 .layout-switch {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
-}
-
-.tab-strip {
-  margin-top: 0.5rem;
-  margin-bottom: 0.75rem;
-  border-bottom: 1px solid var(--rule-a);
-}
-
-.tab-strip [role="tab"] {
-  min-height: 44px;
-  padding: 0 14px;
-  border: 0;
-  border-bottom: 3px solid transparent;
-  border-radius: 0;
-}
-
-[role="tab"][aria-selected="true"] {
-  border-bottom-color: var(--ink);
-  font-weight: 600;
-}
-
-.layout-switch button[aria-pressed="true"] {
-  color: var(--page);
-  background: var(--ink);
-}
-
-.wiki-toolbar {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin: 0 0 0.75rem;
+  gap: 8px;
 }
 
 .wiki-toolbar .layout-switch {
   margin-left: auto;
 }
 
-.wiki-panes[data-layout="split"] {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
+.layout-switch button[aria-pressed="true"],
+.side-tabs [role="tab"][aria-selected="true"] {
+  color: var(--page);
+  font-weight: 600;
+  background: var(--ink);
 }
 
-.wiki-pane {
-  min-width: 0;
-  padding: 1rem 1.25rem 1.25rem;
-  border-radius: 20px;
-}
-
-.wiki-pane[data-side="pro"] {
-  background: var(--side-a);
-}
-
-.wiki-pane[data-side="con"] {
-  --muted: var(--muted-b);
-  background: var(--side-b);
-}
-
-.pane-heading {
-  margin: 0 0 0.25rem;
+.wiki-panes[data-layout="tabs"] .wiki-pane {
+  flex-basis: 100%;
 }
 
 .wiki-nav {
   display: flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 6px;
   min-height: 1.6rem;
   font-size: 15px;
   color: var(--muted);
@@ -509,24 +649,26 @@ code {
 }
 
 .markdown h1 {
-  font-size: 1.5rem;
+  font-size: 34px;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
 }
 
 .markdown h2 {
-  margin: 1.25rem 0 0.5rem;
-  font-size: 1.15rem;
+  margin: 20px 0 8px;
+  font-size: 20px;
 }
 
 .markdown pre {
-  padding: 0.6rem;
+  padding: 10px;
   overflow-x: auto;
   border: 1px solid var(--rule-a);
   border-radius: 12px;
 }
 
 .markdown blockquote {
-  margin: 0.75rem 0;
-  padding: 0 0.75rem;
+  margin: 12px 0;
+  padding: 0 12px;
   border-left: 3px solid currentColor;
 }
 
@@ -536,7 +678,7 @@ code {
 
 .markdown th,
 .markdown td {
-  padding: 0.25rem 0.5rem;
+  padding: 4px 8px;
   border: 1px solid var(--rule-a);
 }
 
@@ -562,53 +704,54 @@ code {
 
 .wiki-sources h3,
 .wiki-sources h4 {
-  margin: 1rem 0 0.25rem;
+  margin: 16px 0 4px;
   font-size: 15px;
 }
 
 .wiki-sources ul {
   margin: 0;
-  padding-left: 1.1rem;
+  padding-left: 18px;
   font-size: 15px;
 }
 
 .wiki-log {
-  margin: 1rem 0 0;
+  margin: 16px 0 0;
   font-size: 15px;
 }
 
-.wiki-log summary {
+.wiki-log summary,
+.compile-details summary,
+.debate-output summary {
+  min-height: 44px;
+  line-height: 44px;
   cursor: pointer;
 }
 
-.topic-empty {
-  margin-top: 2rem;
-  margin-bottom: 2rem;
-  color: var(--muted);
+/* -- settings and first run ---------------------------------------------------------- */
+
+.shell {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 max(40px, calc((100% - 46rem) / 2)) 64px;
 }
 
-dialog {
-  width: min(30rem, 90vw);
-  padding: 1.5rem 1.75rem;
-  color: inherit;
-  border: 0;
-  border-radius: 20px;
-  background: var(--page);
+.settings-group {
+  margin: 0 0 40px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule-a);
 }
 
-dialog::backdrop {
-  background: rgb(0 0 0 / 35%);
+.settings-group p {
+  margin: 0 0 8px;
 }
 
-.mode-choice {
-  margin: 0.75rem 0 0;
+.settings-group .message {
+  margin-top: 8px;
 }
 
-label.radio {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-  font-weight: 400;
+.key-form label {
+  margin-top: 8px;
 }
 
 /* -- Both sides: the split-screen topic view ------------------------------------------ */
@@ -998,78 +1141,23 @@ label.radio {
   display: none;
 }
 
-@media (max-width: 760px) {
-  .library {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-  }
+/* -- Sources and building -------------------------------------------------------------- */
 
-  .sidebar {
-    max-height: 32vh;
-    border-right: 0;
-    border-bottom: 1px solid var(--rule-a);
-  }
-
-  .topbar,
-  .split-question,
-  .half,
-  .split-footer,
-  .claim-reader {
-    padding-inline: 20px;
-  }
-
-  .topic-view > .topic-empty,
-  .topic-head,
-  .tab-strip,
-  #topic-detail > [role="tabpanel"]:not(#overview-tab-panel) {
-    margin-inline: 20px;
-  }
+#compile-tab-panel .choice-pills {
+  justify-content: center;
 }
 
-/* -- Sources and Compile tab ------------------------------------------------------------ */
-
-#compile-tab-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  max-width: 64rem;
-}
-
-#compile-tab-panel textarea {
-  display: block;
-  width: 100%;
-  margin: 0.25rem 0 0.75rem;
-  resize: vertical;
-}
-
-.drop-zones {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
-  gap: 1rem;
+#compile-tab-panel .choice-pills legend {
+  text-align: center;
 }
 
 .drop-zone {
-  padding: 1rem 1.25rem 1.25rem;
-  border: 2px dashed var(--ink);
-  border-radius: 20px;
-}
-
-.drop-zone[data-side="pro"] {
-  background: var(--side-a);
-}
-
-.drop-zone[data-side="con"] {
-  --muted: var(--muted-b);
-  background: var(--side-b);
-}
-
-.drop-zone h3 {
-  margin-top: 0;
+  outline: 2px dashed transparent;
+  outline-offset: -12px;
 }
 
 .drop-zone[data-over="true"] {
-  border-style: solid;
-  border-color: var(--focus);
+  outline-color: var(--focus);
 }
 
 .drop-zone[data-disabled="true"] {
@@ -1077,25 +1165,33 @@ label.radio {
 }
 
 .drop-hint {
-  margin: 0 0 0.5rem;
+  margin: 0;
   color: var(--muted);
 }
 
+.drop-zone .actions {
+  margin: 0;
+}
+
 .source-list,
-.rejected-list,
-.compile-log {
-  margin: 0.5rem 0 0;
-  padding-left: 1.25rem;
+.rejected-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .source-list li {
   display: flex;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 4px 16px;
   align-items: baseline;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
 }
 
 .source-name {
-  flex: 1;
+  flex: 1 1 10rem;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -1109,30 +1205,52 @@ label.radio {
   overflow-wrap: anywhere;
 }
 
-.compile-actions {
+.side-panel .hint,
+.side-panel .notice {
   margin: 0;
 }
 
-.side-progress {
-  display: grid;
-  grid-template-columns: 3rem minmax(8rem, 16rem) 1fr;
-  gap: 0.75rem;
-  align-items: center;
-  margin: 0.25rem 0;
+.compile-actions {
+  justify-content: center;
 }
 
+#compile-open-settings {
+  margin-top: 12px;
+}
+
+/* The building view: each side's half fills as its steps complete. */
 .side-progress progress {
+  appearance: none;
+  box-sizing: border-box;
   width: 100%;
-  accent-color: var(--ink);
+  height: 14px;
+  overflow: hidden;
+  background: var(--page);
+  border: 1.5px solid var(--ink);
+  border-radius: 7px;
+}
+
+.side-progress progress::-webkit-progress-bar {
+  background: var(--page);
+}
+
+.side-progress progress::-webkit-progress-value {
+  background: var(--ink);
 }
 
 .side-progress-text {
-  color: var(--muted);
+  margin: 0;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 
 .compile-log {
   max-height: 16rem;
+  margin: 0;
+  padding-left: 22px;
   overflow-y: auto;
   font-size: 15px;
   white-space: pre-wrap;
@@ -1144,29 +1262,28 @@ label.radio {
   background: var(--warning-bg);
 }
 
-/* -- Debates tab --------------------------------------------------------------------- */
+#compile-result {
+  text-align: center;
+}
+
+/* -- Past debates -------------------------------------------------------------------- */
 
 .debates-layout {
-  display: grid;
-  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
-  gap: 1rem;
-  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 32px 48px;
 }
 
 .debate-history {
-  padding: 0.75rem;
-  border: 1px solid var(--rule-a);
-  border-radius: 20px;
-}
-
-.debate-history h3 {
-  margin: 0;
-  font-size: 1rem;
+  flex: 1 1 260px;
+  max-width: 24rem;
+  min-width: 0;
 }
 
 .debate-list {
   max-height: 60vh;
-  margin: 0.5rem 0 0;
+  margin: 12px 0 0;
   padding: 0;
   overflow-y: auto;
   list-style: none;
@@ -1175,13 +1292,14 @@ label.radio {
 .debate-item {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
+  align-items: flex-start;
+  gap: 2px;
+  box-sizing: border-box;
   width: 100%;
-  margin: 0 0 0.25rem;
-  padding: 0.45rem 0.75rem;
+  padding: 12px 16px;
   text-align: left;
   border-color: transparent;
-  border-radius: 14px;
+  border-radius: 20px;
 }
 
 .debate-item[aria-current="true"] {
@@ -1190,6 +1308,7 @@ label.radio {
 }
 
 .debate-item-question {
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
@@ -1199,28 +1318,31 @@ label.radio {
 }
 
 .debate-main {
+  flex: 3 1 420px;
   min-width: 0;
 }
 
-.debate-question-form textarea,
-.debate-answer-form textarea {
-  display: block;
-  width: 100%;
-  resize: vertical;
+.debate-question-form label:first-child {
+  margin-top: 0;
 }
 
 .debate-title {
-  margin: 1rem 0 0.25rem;
+  margin: 24px 0 4px;
+  font-size: 34px;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .debate-toolbar {
-  margin: 0.25rem 0;
+  margin: 4px 0;
 }
 
 .debate-stages {
-  margin: 0.5rem 0;
-  padding-left: 1.5rem;
+  margin: 8px 0;
+  padding-left: 24px;
 }
 
 .debate-stages li[data-status="pending"] {
@@ -1239,144 +1361,84 @@ label.radio {
   color: var(--ok);
 }
 
-.debate-panels {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 0.75rem 0;
+.debate-panels .side-panels {
+  margin: 12px 0 0;
 }
 
-@media (max-width: 1100px) {
-  .debate-panels {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .debate-panel-assumptions {
-    grid-column: 1 / -1;
-  }
+.debate-panel-assumptions {
+  margin: 0 0 12px;
+  padding: 24px;
+  background: var(--card);
+  border: 1.5px solid var(--ink);
+  border-radius: 0 0 20px 20px;
 }
 
-.debate-panel,
+.debate-panel-assumptions .half-title {
+  margin: 0 0 8px;
+}
+
 .debate-questions {
-  min-width: 0;
-  padding: 1rem 1.25rem 1.25rem;
+  margin: 12px 0;
+  padding: 24px;
+  border: 1.5px solid var(--ink);
   border-radius: 20px;
 }
 
-.debate-panel[data-side="pro"] {
-  background: var(--side-a);
-}
-
-.debate-panel[data-side="con"] {
-  background: var(--side-b);
-}
-
-.debate-panel-assumptions,
-.debate-questions {
-  border: 1.5px solid var(--ink);
-}
-
-.debate-questions h4 {
-  margin: 0 0 0.5rem;
+.debate-questions h3 {
+  margin: 0 0 8px;
+  font-size: 20px;
 }
 
 .debate-rounds {
-  margin: 0.75rem 0;
+  margin: 12px 0;
   padding: 0;
   list-style: none;
 }
 
 .debate-round {
-  margin-bottom: 0.5rem;
-  padding: 0.5rem 0.75rem;
-  border-left: 3px solid var(--rule-a);
+  margin-bottom: 8px;
+  padding: 10px 16px;
+  background: var(--bubble);
+  border-radius: 12px;
 }
 
 .debate-round h5 {
-  margin: 0 0 0.25rem;
-  font-size: 1rem;
+  margin: 0 0 4px;
+  font-size: 17px;
 }
 
 .debate-round-label {
-  margin: 0.25rem 0 0;
+  margin: 4px 0 0;
   color: var(--muted);
   font-size: 15px;
 }
 
 .debate-round-answer {
-  margin: 0.15rem 0 0;
+  margin: 2px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .debate-answer-form {
-  margin-top: 0.75rem;
+  margin-top: 12px;
 }
 
 .debate-output {
-  margin-top: 1rem;
+  margin-top: 16px;
 }
 
 .debate-output summary {
-  cursor: pointer;
   color: var(--muted);
 }
 
-/* -- Health tab -------------------------------------------------------------------- */
-
-.health-toolbar {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 1rem;
-  margin: 0 0 0.5rem;
-}
-
-.health-toolbar .hint {
-  max-width: 60rem;
-  margin: 0;
-}
-
-.health-sides {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1rem;
-  margin: 0.75rem 0;
-}
-
-@media (max-width: 900px) {
-  .health-sides {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.health-side {
-  min-width: 0;
-  padding: 1rem 1.25rem 1.25rem;
-  border-left: 4px solid transparent;
-  border-radius: 20px;
-}
-
-.health-side[data-side="pro"] {
-  background: var(--side-a);
-}
-
-.health-side[data-side="con"] {
-  --muted: var(--muted-b);
-  background: var(--side-b);
-}
-
-.health-side[data-state="pass"] {
-  border-left-color: var(--ok);
-}
-
-.health-side[data-state="fail"] {
-  border-left-color: var(--danger);
-}
+/* -- Check for issues -------------------------------------------------------------------- */
 
 .health-verdict {
-  margin: 0 0 0.5rem;
+  margin: 0;
+  font-size: 26px;
   font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
 }
 
 .health-side[data-state="pass"] .health-verdict {
@@ -1389,19 +1451,64 @@ label.radio {
 
 .health-issues {
   margin: 0;
-  padding-left: 1.25rem;
+  padding: 0;
+  list-style: none;
 }
 
 .health-issue {
-  margin: 0.35rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 24px;
+  padding: 14px 0;
+  border-top: 1px solid var(--rule);
 }
 
 .health-issue-text {
-  /* Issue text quotes wiki content: keep long link text from overflowing the panel. */
+  flex: 1 1 14rem;
+  min-width: 0;
+  /* Issue text quotes wiki content: keep long link text from overflowing the half. */
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 
-.health-open {
-  margin-left: 0.5rem;
+#health-tab-panel > .actions {
+  justify-content: center;
+}
+
+#health-status {
+  text-align: center;
+}
+
+/* -- narrow windows --------------------------------------------------------------------- */
+
+@media (max-width: 760px) {
+  .topbar,
+  .split-question,
+  .half,
+  .split-footer,
+  .claim-reader,
+  .screen-title,
+  .screen-lede,
+  .side-panel,
+  .topic-bar,
+  .start-form,
+  .topic-library {
+    padding-inline: 20px;
+  }
+
+  .key-notice {
+    width: calc(100% - 40px);
+  }
+
+  .screen-body,
+  .wiki-toolbar,
+  .topic-empty {
+    margin-inline: 20px;
+  }
+
+  .topic-nav {
+    margin-left: 0;
+  }
 }
