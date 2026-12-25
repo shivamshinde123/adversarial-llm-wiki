@@ -51,7 +51,7 @@ const WINDOWS_RESERVED_NAMES: ReadonlySet<string> = new Set([
  * `str.isspace()` is true. JavaScript's `trim()` differs (it strips U+FEFF
  * but not U+001C to U+001F or U+0085), so names are trimmed with this set.
  */
-const PY_WHITESPACE =
+export const PY_WHITESPACE =
   '\t\n\u000b\u000c\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000';
 const PY_WHITESPACE_SET: ReadonlySet<string> = new Set(PY_WHITESPACE);
 

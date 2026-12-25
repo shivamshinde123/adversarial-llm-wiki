@@ -1,6 +1,8 @@
-// Bundles the main process, sandboxed preload and renderer into dist/.
+// Bundles the main process, sandboxed preload and renderer into dist/, and
+// writes the licenses of the npm packages bundled into the renderer to
+// dist/renderer/THIRD_PARTY_NOTICES.txt (legal comments are stripped from the bundle).
 import { build } from 'esbuild';
-import { copyFile, mkdir, rm } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -19,7 +21,7 @@ const common = {
 
 await rm(dist, { recursive: true, force: true });
 
-await Promise.all([
+const [, , rendererBuild] = await Promise.all([
   build({
     ...common,
     entryPoints: [path.join(src, 'main', 'main.ts')],
@@ -46,10 +48,38 @@ await Promise.all([
     platform: 'browser',
     format: 'iife',
     target: 'chrome140',
+    metafile: true,
   }),
 ]);
+
+/** Names of the node_modules packages esbuild put into a bundle. */
+function bundledPackages(metafile) {
+  const names = new Set();
+  for (const input of Object.keys(metafile.inputs)) {
+    const match = /(?:^|\/)node_modules\/((?:@[^/]+\/)?[^/]+)\//.exec(input.replace(/\\/g, '/'));
+    if (match) names.add(match[1]);
+  }
+  return [...names].sort();
+}
+
+async function licenseText(name) {
+  const dir = path.join(root, 'node_modules', name);
+  const pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));
+  const file = (await readdir(dir)).find((f) => /^(licen[cs]e|copying)([-.].*)?$/i.test(f));
+  if (file === undefined) throw new Error(`No license file found for bundled package ${name}`);
+  const text = (await readFile(path.join(dir, file), 'utf8')).trim();
+  return `${name}@${pkg.version} (${pkg.license})\n${'-'.repeat(72)}\n${text}\n`;
+}
+
+const packages = bundledPackages(rendererBuild.metafile);
+const notices = await Promise.all(packages.map(licenseText));
 
 await mkdir(path.join(dist, 'renderer'), { recursive: true });
 for (const file of ['index.html', 'styles.css']) {
   await copyFile(path.join(src, 'renderer', file), path.join(dist, 'renderer', file));
 }
+await writeFile(
+  path.join(dist, 'renderer', 'THIRD_PARTY_NOTICES.txt'),
+  `Third-party software bundled into renderer.js\n\n${notices.join('\n')}`,
+  'utf8',
+);
