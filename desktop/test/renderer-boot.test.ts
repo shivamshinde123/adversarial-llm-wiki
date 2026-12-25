@@ -121,7 +121,7 @@ function fakeInvoke(external: string[]) {
 }
 
 describe('renderer bundle boots in a page', () => {
-  it('shows the library, opens a topic, follows a wiki link and keeps hostile content inert', async () => {
+  it('shows the library, opens a topic on both sides, follows wiki links and keeps hostile content inert', async () => {
     const code = await bundle();
     const dom = new JSDOM(HTML.replace(/<script src="renderer\.js" defer><\/script>/, ''), {
       url: 'app://wiki/index.html',
@@ -147,6 +147,39 @@ describe('renderer bundle boots in a page', () => {
     };
     click(doc.querySelector('.topic-item[data-topic="remote-work"]'));
     await settle();
+
+    // A topic opens on Both sides: the newest debate's question, each side's claims, the questions.
+    assert.equal(doc.getElementById('tab-overview')!.getAttribute('aria-selected'), 'true');
+    assert.equal(doc.getElementById('overview-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
+    assert.equal(doc.getElementById('split-question')!.textContent, '<b>Go remote?</b>');
+    assert.equal(doc.querySelectorAll('#claims-pro .claim').length, 3);
+    assert.equal(doc.querySelectorAll('#questions-list li').length, 3);
+    const overview = doc.getElementById('overview-tab-panel')!;
+    assert.equal(overview.querySelectorAll('script, img, iframe, b').length, 0);
+    // No key: the answer box says why it is off. The header offers Rebuild and Settings, no Export.
+    assert.equal((doc.getElementById('answer-send') as HTMLButtonElement).disabled, true);
+    assert.match(doc.getElementById('answer-progress')!.textContent ?? '', /No API key is set/);
+    const rebuild = doc.getElementById('header-rebuild') as HTMLButtonElement;
+    assert.equal(rebuild.hidden, false);
+    assert.equal(rebuild.textContent, 'Rebuild');
+    const visibleButtons = [...doc.querySelectorAll('button')].filter((b) => !b.closest('[hidden]') && !b.hidden);
+    assert.equal(visibleButtons.filter((b) => /export/i.test(b.textContent ?? '')).length, 0);
+    // A citation in a card opens the claim in place, not the Wiki tab; Back returns.
+    click(doc.querySelector('#card-text-pro a[data-wiki-page="productivity-gains.md"]'));
+    await settle();
+    assert.equal(doc.getElementById('claim-reader')!.hidden, false);
+    assert.equal(doc.getElementById('overview-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('reader-title')!.textContent, 'Productivity Gains');
+    assert.equal(doc.querySelectorAll('#claim-reader script, #claim-reader img').length, 0);
+    for (const anchor of doc.querySelectorAll('#claim-reader a:not([data-wiki-page])')) click(anchor);
+    assert.deepEqual([...new Set(external)], ['https://example.org/w'], 'only the http(s) link reached main');
+    external.length = 0;
+    click(doc.getElementById('reader-back'));
+    await settle();
+    assert.equal(doc.getElementById('claim-reader')!.hidden, true);
+    assert.equal(doc.getElementById('split-view')!.hidden, false);
+    assert.equal(win['__pwned'], undefined);
     assert.match(doc.querySelector('#wiki-content-pro h1')?.textContent ?? '', /Pro Wiki Index/);
     click(doc.querySelector('#wiki-content-con a[data-wiki-page="mentoring-gaps.md"]'));
     await settle();
@@ -158,8 +191,10 @@ describe('renderer bundle boots in a page', () => {
     assert.equal(win['__pwned'], undefined);
     assert.equal(doc.querySelectorAll('#wiki-panes script, #wiki-panes img').length, 0);
 
-    // The Sources and Compile tab follows the open topic; with no key, Compile is off and says why.
-    click(doc.getElementById('tab-compile'));
+    // Rebuild in the header opens the Sources and Compile tab, which follows the open topic;
+    // with no key, Compile is off and says why.
+    click(rebuild);
+    assert.equal(doc.getElementById('tab-compile')!.getAttribute('aria-selected'), 'true');
     assert.equal(doc.getElementById('compile-tab-panel')!.hidden, false);
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
     assert.equal(doc.getElementById('compile-manual')!.hidden, false);
