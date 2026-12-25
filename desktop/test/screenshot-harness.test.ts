@@ -73,6 +73,17 @@ describe('screenshot harness', () => {
     assert.doesNotMatch(harness, /net\.request|fetch\(|https?:\/\//);
   });
 
+  it('checks the rendered split view at the minimum and default window sizes (issue #61)', () => {
+    const harness = read('../scripts/screenshot/harness-main.ts');
+    assert.match(harness, /await checkLayout\(win, cdp\)/);
+    for (const size of ['[800, 560]', '[1200, 800]', '[1366, 720]', '[700, 800]']) assert.ok(harness.includes(size), size);
+    // A long topic: 15 claims a side and 7 questions.
+    assert.match(harness, /LONG_CLAIMS = 15;/);
+    assert.match(harness, /LONG_QUESTIONS = 7;/);
+    assert.match(harness, /MIN_BAND_SHARE = 0\.4;/);
+    for (const check of ['Input.dispatchKeyEvent', 'hidden behind', 'Back from a claim page', 'horizontal overflow']) assert.ok(harness.includes(check), check);
+  });
+
   it('keeps the Chromium sandbox except on Linux, and needs the built app', () => {
     const script = read('../scripts/capture-screenshot.mjs');
     assert.match(script, /process\.platform === 'linux' \? \['--no-sandbox'\] : \[\]/);

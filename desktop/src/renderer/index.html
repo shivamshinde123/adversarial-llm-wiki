@@ -100,10 +100,13 @@
         <h1 class="split-question" id="split-question" tabindex="-1"></h1>
         <p class="message split-status" id="split-status" role="status"></p>
         <div class="halves" id="split-halves">
-          <section class="half" id="half-pro" data-side="pro" data-expanded="false" aria-labelledby="half-title-pro">
-            <div class="half-head">
+          <section class="half" id="half-pro" data-side="pro" data-expanded="false" data-collapsed="false" aria-labelledby="half-title-pro">
+            <div class="half-head" id="half-head-pro">
               <h2 class="half-title" id="half-title-pro">Side A, for</h2>
-              <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
+              <div class="half-actions">
+                <button type="button" class="pill-toggle" id="hide-sources-pro" aria-expanded="true" aria-controls="claims-pro card-pro">Hide sources</button>
+                <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
+              </div>
             </div>
             <p class="stance" id="stance-pro"></p>
             <p class="message" id="half-status-pro" role="status"></p>
@@ -119,10 +122,13 @@
             </article>
             <p class="half-meta" id="meta-pro"></p>
           </section>
-          <section class="half" id="half-con" data-side="con" data-expanded="false" aria-labelledby="half-title-con">
-            <div class="half-head">
+          <section class="half" id="half-con" data-side="con" data-expanded="false" data-collapsed="false" aria-labelledby="half-title-con">
+            <div class="half-head" id="half-head-con">
               <h2 class="half-title" id="half-title-con">Side B, against</h2>
-              <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
+              <div class="half-actions">
+                <button type="button" class="pill-toggle" id="hide-sources-con" aria-expanded="true" aria-controls="claims-con card-con">Hide sources</button>
+                <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
+              </div>
             </div>
             <p class="stance" id="stance-con"></p>
             <p class="message" id="half-status-con" role="status"></p>
@@ -141,25 +147,25 @@
         </div>
         <div class="split-footer" id="split-footer">
           <section class="footer-questions" aria-labelledby="questions-title">
+            <p class="echo" id="answer-echo" hidden></p>
             <h2 id="questions-title"></h2>
             <ol id="questions-list"></ol>
             <div class="markdown" id="questions-markdown" hidden></div>
             <p id="questions-note"></p>
             <button type="button" class="primary" id="footer-build" hidden>Add sources and build</button>
           </section>
-          <form class="answer-form" id="answer-form" novalidate>
-            <label for="answer-input" id="answer-label">Answer, or ask either side anything</label>
-            <p class="echo" id="answer-echo" hidden></p>
-            <div class="answer-row">
-              <input id="answer-input" class="answer-input" type="text" maxlength="20000" autocomplete="off" spellcheck="true" aria-describedby="answer-hint" />
-              <button type="submit" id="answer-send" class="send-button">Send</button>
-              <button type="button" id="answer-stop" class="pill-toggle" hidden>Stop</button>
-            </div>
-            <p class="answer-hint" id="answer-hint"></p>
-            <p class="message" id="answer-progress" role="status" aria-live="polite"></p>
-            <p class="message" id="answer-error" role="alert"></p>
-          </form>
         </div>
+        <form class="answer-form" id="answer-form" novalidate>
+          <label for="answer-input" id="answer-label">Answer, or ask either side anything</label>
+          <div class="answer-row">
+            <input id="answer-input" class="answer-input" type="text" maxlength="20000" autocomplete="off" spellcheck="true" aria-describedby="answer-hint" />
+            <button type="submit" id="answer-send" class="send-button">Send</button>
+            <button type="button" id="answer-stop" class="pill-toggle" hidden>Stop</button>
+          </div>
+          <p class="answer-hint" id="answer-hint"></p>
+          <p class="message" id="answer-progress" role="status" aria-live="polite"></p>
+          <p class="message" id="answer-error" role="alert"></p>
+        </form>
       </div>
       <section class="claim-reader" id="claim-reader" data-side="pro" aria-labelledby="reader-title" hidden>
         <div class="reader-bar">

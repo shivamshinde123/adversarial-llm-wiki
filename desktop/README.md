@@ -113,7 +113,13 @@ tinted halves, Side A (for) on the left and Side B (against) on the right. Each 
 stance, its claims in the order of its `index.md` (with the number of sources in auto topics), a card with
 the assumption that side makes without saying so and the argument sentence that relies on it, and how many
 sources the side was built from and when. **Give A more room** or **Give B more room** widens one half;
-**Show both evenly** puts them back. A claim or a `[[wiki-link]]` opens the full claim in place, and **Back**
+**Show both evenly** puts them back. **Hide sources** on a half hides that side's claims and card and leaves
+its header, stance and source count; **Show sources** brings them back. Each side has its own toggle, and a
+topic always opens with both showing. With both hidden, the view is the question, the two side headers and
+the answer box. While you scroll, each side's label row (its name, **Hide sources** and the room toggle)
+stays at the top of the window and the answer box stays at the bottom; the stance, claims and questions
+scroll. Below 860 pixels wide the halves stack, and each label row stays at the top while its half is on
+screen. Moving focus with Tab, or back from a claim with **Back**, scrolls the focused item clear of both. A claim or a `[[wiki-link]]` opens the full claim in place, and **Back**
 returns. Below the halves are the debate's questions and one box: while the latest debate can take another
 round, what you type is saved as your answer for that round and both sides come back with sharper
 questions; otherwise it starts a new debate with what you typed as the question. It is not a free-form chat,
@@ -265,6 +271,12 @@ fake: they serve the hand-written example topic in `scripts/screenshot/example-t
 is made, and the run fails on any console error, blocked request or missing view. On Linux, run it under a
 display (`xvfb-run -a npm run screenshot`); there it passes `--no-sandbox`, because the downloaded Electron's
 `chrome-sandbox` is not setuid. Options: `--out=<file>`, `--width=`, `--height=`, `--scale=`.
+
+After the screenshot the harness also checks the rendered layout of a generated long topic (15 claims a side,
+7 questions) at 800x560 (the smallest window), 1200x800 (the default), 1366x720, 1280x800 and 700x800. It
+fails when the room left between the pinned label row and the answer box is under 40% of the scroll area,
+when a claim or stance cannot be scrolled fully into view, when a page width overflows, or when a Tab stop or
+the claim that **Back** returns to is hidden behind the pinned parts. `--layout-only` skips the screenshot.
 
 ## Layout
 

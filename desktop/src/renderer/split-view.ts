@@ -18,6 +18,12 @@
  *   latest debate can take one, otherwise a new debate (`debates.start`).
  *   There is no free-form chat in the engine, and the box says so.
  *
+ * Each half's sources (its claim rows and assumption card) can be hidden
+ * on their own (issue #61), leaving the side's header, the question and
+ * the answer box. Each side's label-and-toggles row and the answer box are
+ * sticky in CSS, so they stay on screen while the claims scroll; a focused
+ * control is scrolled out from under them.
+ *
  * Wiki and debate text is untrusted model output. Plain text is written
  * with `textContent`; the only markup is the sanitized fragment from
  * `wiki-markdown.ts` (a claim page, and the cited sentence in the card).
@@ -62,6 +68,8 @@ export const SPLIT_MESSAGES = Object.freeze({
   sideTitle: (side: WikiSide, topic: string) => `Side ${LETTER[side]}, ${side === 'pro' ? 'for' : 'against'} ${topic}`,
   expand: (side: WikiSide) => `Give ${LETTER[side]} more room`,
   even: 'Show both evenly',
+  hideSources: 'Hide sources',
+  showSources: 'Show sources',
   loading: 'Loading…',
   stanceFor: (topic: string) => `The case for ${topic}.`,
   stanceAgainst: (topic: string) => `The case against ${topic}.`,
@@ -206,6 +214,8 @@ export class SplitView {
   #data: TopicData | null = null;
   #generation = 0;
   #expanded: WikiSide | null = null;
+  /** Sides whose sources (claim rows and assumption card) are hidden; both show when a topic opens. */
+  readonly #collapsed: Record<WikiSide, boolean> = { pro: false, con: false };
   #keyConfigured = false;
   #online: boolean;
   /** Running debate steps by topic (lower case), so a step keeps going while another topic is open. */
@@ -229,8 +239,10 @@ export class SplitView {
     const doc = this.#doc;
     const half = (side: WikiSide) => ({
       root: byId<HTMLElement>(doc, `half-${side}`),
+      head: byId<HTMLElement>(doc, `half-head-${side}`),
       title: byId<HTMLElement>(doc, `half-title-${side}`),
       expand: byId<HTMLButtonElement>(doc, `expand-${side}`),
+      sources: byId<HTMLButtonElement>(doc, `hide-sources-${side}`),
       stance: byId<HTMLElement>(doc, `stance-${side}`),
       status: byId<HTMLElement>(doc, `half-status-${side}`),
       empty: byId<HTMLElement>(doc, `half-empty-${side}`),
@@ -288,6 +300,11 @@ export class SplitView {
     return this.#expanded;
   }
 
+  /** Whether a side's sources (claim rows and assumption card) are hidden. */
+  collapsed(side: WikiSide): boolean {
+    return this.#collapsed[side];
+  }
+
   /** The claim page the reader shows, or null when the halves show. */
   get openClaim(): { side: WikiSide; page: string } | null {
     return this.#reader.at(-1) ?? null;
@@ -318,6 +335,7 @@ export class SplitView {
     if (previous === null || previous.topic.name.toLowerCase() !== topic.name.toLowerCase()) {
       this.#closeReader(false);
       this.#expanded = null;
+      for (const side of WIKI_SIDES) this.#collapsed[side] = false;
       this.#ui.input.value = '';
     }
     const generation = ++this.#generation;
@@ -359,6 +377,12 @@ export class SplitView {
   toggleExpanded(side: WikiSide): void {
     this.#expanded = this.#expanded === side ? null : side;
     this.#renderExpanded();
+  }
+
+  /** Hides one side's sources, or shows them again; the other side keeps its own state. */
+  toggleSources(side: WikiSide): void {
+    this.#collapsed[side] = !this.#collapsed[side];
+    this.#renderVisibility(side);
   }
 
   /** Opens a claim page of one side in the reader; Back returns to the previous page or the halves. */
@@ -643,10 +667,11 @@ export class SplitView {
     const load = data.sides[side];
     const topic = data.topic.name;
     half.title.textContent = SPLIT_MESSAGES.sideTitle(side, topic);
+    // The pinned row keeps the label to one line; a long topic name is cut with an ellipsis, so the full one is a tooltip.
+    half.title.title = half.title.textContent;
     half.empty.hidden = load.kind !== 'missing';
-    half.claims.hidden = load.kind !== 'ready';
-    half.card.hidden = load.kind === 'missing';
     half.meta.hidden = load.kind !== 'ready';
+    this.#renderVisibility(side);
     if (load.kind === 'missing') {
       half.stance.textContent = SPLIT_MESSAGES.stanceMissing;
       half.emptyText.textContent = SPLIT_MESSAGES.notBuilt(side);
@@ -670,6 +695,20 @@ export class SplitView {
       half.meta.hidden = half.meta.textContent === '';
     }
     this.#renderCard(side);
+  }
+
+  /** Shows or hides a side's claim rows and card, and sets its sources toggle to match. */
+  #renderVisibility(side: WikiSide): void {
+    const half = this.#ui.half[side];
+    const collapsed = this.#collapsed[side];
+    const load = this.#data?.sides[side] ?? null;
+    half.root.dataset['collapsed'] = String(collapsed);
+    half.claims.hidden = collapsed || load?.kind !== 'ready';
+    half.card.hidden = collapsed || load === null || load.kind === 'missing';
+    // A side with no wiki yet has nothing to hide: its build invitation shows instead.
+    half.sources.hidden = load?.kind === 'missing';
+    half.sources.setAttribute('aria-expanded', String(!collapsed));
+    half.sources.textContent = collapsed ? SPLIT_MESSAGES.showSources : SPLIT_MESSAGES.hideSources;
   }
 
   #claimRow(side: WikiSide, claim: Claim): HTMLElement {
@@ -918,6 +957,32 @@ export class SplitView {
     button?.focus?.();
   }
 
+  /**
+   * Keeps a focused control of the view clear of the pinned side header and answer box: when
+   * either covers it, the scroll container moves just enough to show it. The header's pinned
+   * extent is its own height from the top of the scroll container, whether or not it is
+   * pinned at this moment, so a control is cleared before the header reaches it too.
+   */
+  #keepFocusVisible(target: HTMLElement): void {
+    const ui = this.#ui;
+    if (ui.form.contains(target)) return;
+    const half = WIKI_SIDES.map((side) => ui.half[side]).find((h) => h.root.contains(target));
+    if (half?.head.contains(target)) return;
+    const scroller = scrollParent(ui.split);
+    if (scroller === null) return;
+    const view = scroller.getBoundingClientRect();
+    const top = view.top + (half === undefined ? 0 : half.head.offsetHeight);
+    const bottom = ui.form.hidden ? view.bottom : Math.min(view.bottom, ui.form.getBoundingClientRect().top);
+    const box = target.getBoundingClientRect();
+    const margin = 8;
+    if (box.top < top + margin) {
+      scroller.scrollTop -= top + margin - box.top;
+    } else if (box.bottom > bottom - margin) {
+      // Down far enough to show the bottom edge, but never so far that the top goes under the header.
+      scroller.scrollTop += Math.min(box.bottom - (bottom - margin), box.top - (top + margin));
+    }
+  }
+
   #paragraph(text: string): HTMLElement {
     const p = this.#doc.createElement('p');
     p.textContent = text;
@@ -930,9 +995,18 @@ export class SplitView {
     const ui = this.#ui;
     for (const side of WIKI_SIDES) {
       ui.half[side].expand.addEventListener('click', () => this.toggleExpanded(side));
+      ui.half[side].sources.addEventListener('click', () => this.toggleSources(side));
       ui.half[side].build.addEventListener('click', () => this.#openCompile());
     }
     ui.footerBuild.addEventListener('click', () => this.#openCompile());
+    ui.split.addEventListener('focusin', (event) => {
+      const target = event.target as HTMLElement;
+      this.#keepFocusVisible(target);
+      // The browser may scroll the focused control into view after this event: check again once it has.
+      this.#doc.defaultView?.requestAnimationFrame?.(() => {
+        if (this.#doc.activeElement === target) this.#keepFocusVisible(target);
+      });
+    });
     ui.form.addEventListener('submit', (event) => {
       event.preventDefault();
       void this.send();
@@ -940,6 +1014,16 @@ export class SplitView {
     ui.stop.addEventListener('click', () => void this.stop());
     ui.readerBack.addEventListener('click', () => void this.back());
   }
+}
+
+/** The nearest ancestor that scrolls (the topic view's #home-view in the app), or null. */
+function scrollParent(element: HTMLElement): HTMLElement | null {
+  const view = element.ownerDocument.defaultView;
+  if (view === null) return null;
+  for (let node = element.parentElement; node !== null; node = node.parentElement) {
+    if (/auto|scroll/.test(view.getComputedStyle(node).overflowY)) return node;
+  }
+  return null;
 }
 
 /** Why a typed text cannot be sent, or null when it can. Mirrors the contract's checks for a clear message. */
