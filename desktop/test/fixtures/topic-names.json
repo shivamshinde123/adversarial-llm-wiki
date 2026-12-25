@@ -1,0 +1,260 @@
+{
+  "_comment": "Topic-name cases checked against both the Python core (tests/test_topic_name_parity.py) and the desktop validator (desktop/test/topics-contract.test.ts). Regenerate only from the Python core.",
+  "cases": [
+    {
+      "input": "remote-work",
+      "valid": true,
+      "name": "remote-work"
+    },
+    {
+      "input": "Remote Work",
+      "valid": true,
+      "name": "Remote Work"
+    },
+    {
+      "input": "  padded  ",
+      "valid": true,
+      "name": "padded"
+    },
+    {
+      "input": "caf\u00e9-culture",
+      "valid": true,
+      "name": "caf\u00e9-culture"
+    },
+    {
+      "input": "\u00dcn\u00efcode \u8a71\u984c",
+      "valid": true,
+      "name": "\u00dcn\u00efcode \u8a71\u984c"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": true,
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "valid": false,
+      "message": "topic must be at most 255 characters"
+    },
+    {
+      "input": "",
+      "valid": false,
+      "message": "topic must not be empty"
+    },
+    {
+      "input": "   ",
+      "valid": false,
+      "message": "topic must not be empty"
+    },
+    {
+      "input": ".",
+      "valid": false,
+      "message": "topic must not be '.' or '..'"
+    },
+    {
+      "input": "..",
+      "valid": false,
+      "message": "topic must not be '.' or '..'"
+    },
+    {
+      "input": "a/b",
+      "valid": false,
+      "message": "topic must not contain path separators"
+    },
+    {
+      "input": "a\\b",
+      "valid": false,
+      "message": "topic must not contain path separators"
+    },
+    {
+      "input": "../escape",
+      "valid": false,
+      "message": "topic must not contain path separators"
+    },
+    {
+      "input": "tab\there",
+      "valid": false,
+      "message": "topic must not contain control characters"
+    },
+    {
+      "input": "nul\u0000byte",
+      "valid": false,
+      "message": "topic must not contain control characters"
+    },
+    {
+      "input": "del\u007f",
+      "valid": false,
+      "message": "topic must not contain control characters"
+    },
+    {
+      "input": "bad:name",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: :)"
+    },
+    {
+      "input": "what?",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: ?)"
+    },
+    {
+      "input": "star*",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: *)"
+    },
+    {
+      "input": "quote\"d",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: \")"
+    },
+    {
+      "input": "<angle>",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: < >)"
+    },
+    {
+      "input": "pipe|d",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: |)"
+    },
+    {
+      "input": "a:b*c?",
+      "valid": false,
+      "message": "topic must not contain any of these characters: : * ? \" < > | (found: : * ?)"
+    },
+    {
+      "input": "trailing.",
+      "valid": false,
+      "message": "topic must not end with a dot or a space"
+    },
+    {
+      "input": "trailing. ",
+      "valid": false,
+      "message": "topic must not end with a dot or a space"
+    },
+    {
+      "input": "CON",
+      "valid": false,
+      "message": "topic 'CON' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "con",
+      "valid": false,
+      "message": "topic 'con' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "Con.txt",
+      "valid": false,
+      "message": "topic 'Con.txt' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "nul.md",
+      "valid": false,
+      "message": "topic 'nul.md' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "PRN",
+      "valid": false,
+      "message": "topic 'PRN' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "AUX",
+      "valid": false,
+      "message": "topic 'AUX' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "COM1",
+      "valid": false,
+      "message": "topic 'COM1' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "com9.md",
+      "valid": false,
+      "message": "topic 'com9.md' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "LPT1",
+      "valid": false,
+      "message": "topic 'LPT1' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "lpt9",
+      "valid": false,
+      "message": "topic 'lpt9' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "COM\u00b9",
+      "valid": false,
+      "message": "topic 'COM\u00b9' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "LPT\u00b3.x",
+      "valid": false,
+      "message": "topic 'LPT\u00b3.x' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "CONIN$",
+      "valid": false,
+      "message": "topic 'CONIN$' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "conout$",
+      "valid": false,
+      "message": "topic 'conout$' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "CON .md",
+      "valid": false,
+      "message": "topic 'CON .md' uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-COM9, LPT1-LPT9); choose another name"
+    },
+    {
+      "input": "COM0",
+      "valid": true,
+      "name": "COM0"
+    },
+    {
+      "input": "LPT10",
+      "valid": true,
+      "name": "LPT10"
+    },
+    {
+      "input": "CONSOLE",
+      "valid": true,
+      "name": "CONSOLE"
+    },
+    {
+      "input": "console.md",
+      "valid": true,
+      "name": "console.md"
+    },
+    {
+      "input": "aux-files",
+      "valid": true,
+      "name": "aux-files"
+    },
+    {
+      "input": "\u0085next-line",
+      "valid": true,
+      "name": "next-line"
+    },
+    {
+      "input": "\ufeffbom",
+      "valid": true,
+      "name": "\ufeffbom"
+    },
+    {
+      "input": "x\u2028y",
+      "valid": true,
+      "name": "x\u2028y"
+    },
+    {
+      "input": " \u3000ideographic\u3000",
+      "valid": true,
+      "name": "ideographic"
+    },
+    {
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00e9",
+      "valid": true,
+      "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\u00e9"
+    }
+  ]
+}
