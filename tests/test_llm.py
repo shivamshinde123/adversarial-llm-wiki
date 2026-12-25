@@ -743,8 +743,10 @@ def test_real_opener_connection_refused_is_a_network_error(clean_llm, monkeypatc
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     monkeypatch.setattr(llm, "BASE_URL", f"http://127.0.0.1:{port}/api/v1")
+    # Windows retries a refused loopback connect for about two seconds before
+    # failing, so the timeout must be longer than that to see the refusal.
     with pytest.raises(LLMError) as info:
-        llm.check_key(timeout=2)
+        llm.check_key(timeout=10)
     assert (info.value.kind, info.value.timeout) == ("network", False)
     with pytest.raises(LLMError) as info:
         llm.call("sys", "user")
