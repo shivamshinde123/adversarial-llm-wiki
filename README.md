@@ -36,7 +36,7 @@ reads and writes the same `topics/` folders as the command line. How it is built
 [`docs/architecture.md`](docs/architecture.md); the screens are described in
 [`desktop/README.md`](desktop/README.md).
 
-Version 1 runs on **Windows 10 or 11, x64**, installs for the current user only and needs no administrator
+Version 1 is for **Windows 10 or 11, x64** (CI builds and smoke-tests it on Windows Server 2025), installs for the current user only and needs no administrator
 rights. The installer is **not code-signed**, and the app does not update itself.
 
 ### Get the installer
@@ -68,8 +68,8 @@ Run the setup file. Because it is unsigned, Windows warns you before it runs:
 - **SmartScreen:** "Windows protected your PC". Choose **More info**, then **Run anyway**. Only do this
   after the hash check above.
 - **Microsoft Defender** may flag files in the bundled Python runtime, since most of its third-party files
-  are unsigned. CI scans every build with Defender and fails if it reports a threat, but that does not
-  make a local warning wrong; decide for yourself.
+  are unsigned. CI scans the packaged app with Defender and fails if Defender reports a threat, but that
+  does not make a local warning wrong; decide for yourself.
 - **Smart App Control** (Windows 11), when it is on, can block unsigned apps with no option to run them
   anyway. The app cannot be used on such a machine unless you turn Smart App Control off, which is your
   own security decision.
