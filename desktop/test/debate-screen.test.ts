@@ -1,5 +1,5 @@
 /**
- * The Debates tab under jsdom, against the real index.html, the real
+ * The Past debates screen under jsdom, against the real index.html, the real
  * renderer API and the real sanitizer, with a scripted main process.
  */
 import assert from 'node:assert/strict';
@@ -99,7 +99,7 @@ function setup(options: { key?: boolean; online?: boolean } = {}) {
   return { dom, doc, screen, calls, replies, called, emit, finish: (r: DebateResult) => finish(r), $, text, type, submit };
 }
 
-describe('Debates tab', () => {
+describe('Past debates screen', () => {
   it('explains why asking is off: not compiled, offline, no key', async () => {
     const { screen, $, text } = setup({ key: false });
     screen.show(topic('fresh', false));
@@ -200,7 +200,7 @@ describe('Debates tab', () => {
     assert.match(text('debate-rounds'), /Round 2\s*Your answers\s*Five years\./);
     assert.equal(($('debate-answer') as HTMLTextAreaElement).value, '');
     assert.equal(text('debate-answer-label'), 'Your answers (round 3 of 11)');
-    assert.match(text('debate-meta'), /1 of 10 clarifying rounds answered · 9 left/);
+    assert.match(text('debate-meta'), /1 of 10 rounds answered · 9 left/);
 
     type('debate-answer', '  STOP ');
     submit('debate-answer-form');
@@ -294,7 +294,7 @@ describe('Debates tab', () => {
     assert.deepEqual(items.map((b) => b.querySelector('.debate-item-meta')!.textContent), [
       '1 round answered · 2026-04-09',
       'complete, 10 rounds · 2026-04-02',
-      'older format, read only',
+      'older version, read only',
     ]);
 
     (items[0] as HTMLButtonElement).click();
@@ -386,7 +386,7 @@ describe('Debates tab', () => {
     await settle();
 
     const root = $('debates-tab-panel');
-    // The tab's own two forms are the only forms; nothing from the debate text became an element that runs or loads.
+    // The screen's own two forms are the only forms; nothing from the debate text became an element that runs or loads.
     assert.equal(root.querySelectorAll('script, img, iframe, style, input, object, embed, form:not(#debate-question-form):not(#debate-answer-form)').length, 0);
     for (const element of root.querySelectorAll('*')) {
       for (const attribute of element.getAttributeNames()) {

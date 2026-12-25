@@ -85,6 +85,7 @@ function setup(options: SetupOptions = {}) {
   const doc = dom.window.document;
   // The app shows home and the topic pane when a topic opens; jsdom will not focus inside a hidden one.
   doc.getElementById('home-view')!.hidden = false;
+  doc.getElementById('topic-view')!.hidden = false;
   doc.getElementById('topic-detail')!.hidden = false;
   const calls: Array<[IpcChannel, unknown[]]> = [];
   const listeners = new Map<string, (payload: unknown) => void>();

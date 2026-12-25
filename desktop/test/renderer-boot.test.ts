@@ -140,6 +140,13 @@ describe('renderer bundle boots in a page', () => {
     assert.match(doc.getElementById('status')!.textContent ?? '', /^Version 0\.1\.0/);
     assert.equal(doc.getElementById('home-view')!.hidden, false);
     assert.equal(doc.getElementById('home-key-notice')!.hidden, false, 'no key: browsing still works');
+    // The start screen: the question first, the topic list below; no sidebar, no tabs.
+    assert.equal(doc.getElementById('start-view')!.hidden, false);
+    assert.equal(doc.getElementById('topic-view')!.hidden, true);
+    assert.equal(doc.getElementById('start-title')!.textContent, 'What are you deciding?');
+    assert.equal((doc.getElementById('header-library') as HTMLButtonElement).hidden, true);
+    assert.equal((doc.getElementById('header-rebuild') as HTMLButtonElement).hidden, true);
+    assert.equal((doc.getElementById('open-settings') as HTMLButtonElement).hidden, false);
 
     const click = (element: Element | null) => {
       assert.ok(element);
@@ -149,8 +156,10 @@ describe('renderer bundle boots in a page', () => {
     await settle();
 
     // A topic opens on Both sides: the newest debate's question, each side's claims, the questions.
-    assert.equal(doc.getElementById('tab-overview')!.getAttribute('aria-selected'), 'true');
+    assert.equal(doc.getElementById('start-view')!.hidden, true);
     assert.equal(doc.getElementById('overview-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('topic-nav')!.hidden, false);
+    assert.equal((doc.getElementById('header-library') as HTMLButtonElement).hidden, false);
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
     assert.equal(doc.getElementById('split-question')!.textContent, '<b>Go remote?</b>');
     assert.equal(doc.querySelectorAll('#claims-pro .claim').length, 3);
@@ -191,20 +200,23 @@ describe('renderer bundle boots in a page', () => {
     assert.equal(win['__pwned'], undefined);
     assert.equal(doc.querySelectorAll('#wiki-panes script, #wiki-panes img').length, 0);
 
-    // Rebuild in the header opens the Sources and Compile tab, which follows the open topic;
-    // with no key, Compile is off and says why.
+    // Rebuild in the header opens Sources and building, which follows the open topic;
+    // with no key, Build is off, says why and offers Settings.
     click(rebuild);
-    assert.equal(doc.getElementById('tab-compile')!.getAttribute('aria-selected'), 'true');
     assert.equal(doc.getElementById('compile-tab-panel')!.hidden, false);
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
+    assert.equal(doc.activeElement, doc.getElementById('compile-title'));
     assert.equal(doc.getElementById('compile-manual')!.hidden, false);
     assert.equal((doc.getElementById('compile-start') as HTMLButtonElement).disabled, true);
     assert.match(doc.getElementById('compile-blocked')!.textContent ?? '', /No API key is set/);
-    click(doc.getElementById('tab-wiki'));
+    assert.equal(doc.getElementById('compile-open-settings')!.hidden, false);
+    click(doc.getElementById('topic-back'));
+    click(doc.getElementById('go-wiki'));
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
 
-    // The Debates tab lists past debates; with no key, asking is off and says why.
-    click(doc.getElementById('tab-debates'));
+    // Past debates lists the debates; with no key, asking is off and says why.
+    click(doc.getElementById('topic-back'));
+    click(doc.getElementById('go-debates'));
     await settle();
     assert.equal(doc.getElementById('debates-tab-panel')!.hidden, false);
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
@@ -225,26 +237,28 @@ describe('renderer bundle boots in a page', () => {
     assert.deepEqual([...new Set(external)], ['https://example.org/w', 'https://example.org/d'], 'only http(s) links reached main');
     assert.equal(win['__pwned'], undefined);
     assert.equal(win.location.href, 'app://wiki/index.html');
-    // A citation in the Con argument opens that article in the Wiki tab.
+    // A citation in Side B's argument opens that article on Both wikis.
     click(doc.querySelector('#debate-con a[data-wiki-page="mentoring-gaps.md"]'));
     await settle();
     assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
     assert.equal(doc.getElementById('debates-tab-panel')!.hidden, true);
     assert.equal(doc.querySelector('#wiki-content-con h1')?.textContent, 'Mentoring Gaps');
 
-    // The Health tab runs the offline checks with no key set and links each issue to its page.
-    click(doc.getElementById('tab-health'));
+    // Check for issues runs the offline checks with no key set and links each issue to its page.
+    click(doc.getElementById('topic-back'));
+    click(doc.getElementById('go-health'));
     await settle();
     assert.equal(doc.getElementById('health-tab-panel')!.hidden, false);
-    assert.equal(doc.getElementById('health-status')!.textContent, 'The check found 2 issues.');
-    assert.equal(doc.getElementById('health-verdict-pro')!.textContent, 'Failed: 2 issues found.');
-    assert.equal(doc.getElementById('health-verdict-con')!.textContent, 'Passed: no issues found.');
+    assert.equal(doc.getElementById('health-status')!.textContent, 'Found 2 issues to look at.');
+    assert.equal(doc.getElementById('health-verdict-pro')!.textContent, '2 issues found.');
+    assert.equal(doc.getElementById('health-verdict-con')!.textContent, 'No issues found.');
     const healthPanel = doc.getElementById('health-tab-panel')!;
     assert.deepEqual(
       [...healthPanel.querySelectorAll('.health-issue-text')].map((e) => e.textContent),
       ['Broken link in talent-pool.md: [[<img src=x onerror="window.__pwned=1">]]', 'index.md is missing'],
     );
     assert.equal(healthPanel.querySelectorAll('script, img, a').length, 0);
+    assert.equal(doc.getElementById('health-heading-pro')!.textContent, 'Side A, for remote-work');
     const opens = [...healthPanel.querySelectorAll('.health-open')];
     assert.equal(opens.length, 1);
     click(opens[0]!);
@@ -253,6 +267,37 @@ describe('renderer bundle boots in a page', () => {
     assert.equal(doc.getElementById('health-tab-panel')!.hidden, true);
     assert.equal(doc.querySelector('#wiki-content-pro h1')?.textContent, 'Talent Pool');
     assert.equal(win['__pwned'], undefined);
+
+    // Settings is one click from the header; Back returns to the topic.
+    click(doc.getElementById('open-settings'));
+    assert.equal(doc.getElementById('settings-view')!.hidden, false);
+    assert.equal(doc.getElementById('home-view')!.hidden, true);
+    assert.equal(doc.activeElement, doc.getElementById('settings-title'));
+    for (const id of ['header-library', 'header-rebuild', 'open-settings']) {
+      assert.equal((doc.getElementById(id) as HTMLButtonElement).hidden, true, `${id} is hidden in Settings`);
+    }
+    click(doc.getElementById('settings-back'));
+    await settle();
+    assert.equal(doc.getElementById('home-view')!.hidden, false);
+    assert.equal(doc.getElementById('topic-view')!.hidden, false);
+
+    // All topics closes the topic and shows the start screen with the list.
+    click(doc.getElementById('header-library'));
+    assert.equal(doc.getElementById('start-view')!.hidden, false);
+    assert.equal(doc.getElementById('topic-view')!.hidden, true);
+    assert.equal((doc.getElementById('header-library') as HTMLButtonElement).hidden, true);
+    assert.equal((doc.getElementById('header-rebuild') as HTMLButtonElement).hidden, true);
+    assert.equal(doc.activeElement, doc.getElementById('start-title'));
+    // The key notice opens Settings too.
+    click(doc.getElementById('home-open-settings'));
+    assert.equal(doc.getElementById('settings-view')!.hidden, false);
+    click(doc.getElementById('settings-back'));
+    await settle();
+
+    // Export is not offered: neither the app nor the CLI has one (decided in #51).
+    const shownButtons = [...doc.querySelectorAll('button')].filter((b) => !b.closest('[hidden]') && !b.hidden);
+    assert.ok(shownButtons.length > 0);
+    assert.equal(shownButtons.filter((b) => /export/i.test(b.textContent ?? '')).length, 0);
     assert.deepEqual(errors, []);
   });
 });
