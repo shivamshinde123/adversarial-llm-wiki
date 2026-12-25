@@ -27,12 +27,14 @@ function recorder(reply: unknown) {
 describe('window.wiki API', () => {
   it('is a minimal, deeply frozen object', () => {
     const api = createRendererApi(recorder(null).invoke);
-    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings']);
+    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings', 'topics']);
     assert.deepEqual(Object.keys(api.app), ['getInfo', 'openLogs']);
     assert.deepEqual(Object.keys(api.shell), ['openExternal']);
     assert.deepEqual(Object.keys(api.settings), ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel']);
+    assert.deepEqual(Object.keys(api.topics), ['list', 'get', 'create', 'readPage', 'lint']);
     assert.equal(
-      Object.isFrozen(api) && Object.isFrozen(api.app) && Object.isFrozen(api.shell) && Object.isFrozen(api.settings),
+      Object.isFrozen(api) && Object.isFrozen(api.app) && Object.isFrozen(api.shell) && Object.isFrozen(api.settings) &&
+        Object.isFrozen(api.topics),
       true,
     );
   });
@@ -124,5 +126,67 @@ describe('window.wiki.settings', () => {
     const logs = recorder({ opened: true });
     assert.deepEqual(await createRendererApi(logs.invoke).app.openLogs(), { opened: true });
     assert.deepEqual(logs.calls, [{ channel: IPC_CHANNELS.appOpenLogs, args: [] }]);
+  });
+});
+
+describe('window.wiki.topics', () => {
+  const SUMMARY = {
+    name: 'remote-work',
+    mode: 'auto',
+    compiled: { pro: true, con: false },
+    lastCompiled: '2026-04-08T12:00:00Z',
+    debates: 2,
+    busy: false,
+  };
+
+  it('uses one channel per call and checks every argument before sending', async () => {
+    const { calls, invoke } = recorder({ found: false });
+    const api = createRendererApi(invoke);
+    await api.topics.get(' remote-work ');
+    await api.topics.readPage('remote-work', 'con', 'remote-pay.md');
+    await api.topics.lint('remote-work');
+    assert.deepEqual(calls, [
+      { channel: IPC_CHANNELS.topicsGet, args: ['remote-work'] },
+      { channel: IPC_CHANNELS.topicsReadPage, args: ['remote-work', 'con', 'remote-pay.md'] },
+      { channel: IPC_CHANNELS.topicsLint, args: ['remote-work'] },
+    ]);
+    for (const attempt of [
+      () => api.topics.get('../escape'),
+      () => api.topics.readPage('remote-work', 'pro', '../../etc/passwd.md'),
+      () => api.topics.readPage('remote-work', 'pro', 'file:///C:/x.md'),
+      () => api.topics.readPage('remote-work', 'middle' as never, 'index.md'),
+      () => api.topics.create('ok', 'both' as never),
+      () => api.topics.create(42 as never, 'manual'),
+    ]) {
+      await assert.rejects(attempt(), IpcValidationError);
+    }
+    assert.equal(calls.length, 3, 'nothing else was sent');
+  });
+
+  it('keeps only the fields the library shows', async () => {
+    const extra = { ...SUMMARY, path: 'C:\\Users\\owner\\topics\\remote-work', api_key: KEY };
+    const list = await createRendererApi(recorder({ topics: [extra], topics_dir: 'C:\\x' }).invoke).topics.list();
+    assert.deepEqual(list, { topics: [SUMMARY] });
+    assert.equal(JSON.stringify(list).includes('Users'), false);
+  });
+
+  it('rejects malformed replies', async () => {
+    const bad = [
+      { topics: [{ ...SUMMARY, name: '../escape' }] },
+      { topics: [{ ...SUMMARY, mode: 'semi' }] },
+      { topics: [{ ...SUMMARY, lastCompiled: 'yesterday' }] },
+      { topics: 'all' },
+    ];
+    for (const reply of bad) {
+      await assert.rejects(createRendererApi(recorder(reply).invoke).topics.list(), IpcValidationError);
+    }
+    const page = { found: true, page: { side: 'pro', name: '../x.md', content: '', modified: '2026-04-08T12:00:00Z' } };
+    await assert.rejects(createRendererApi(recorder(page).invoke).topics.readPage('t', 'pro', 'index.md'), IpcValidationError);
+  });
+
+  it('passes a create failure through with its message', async () => {
+    const reply = { created: false, reason: 'invalid_name', message: 'topic must not be empty' };
+    const result = await createRendererApi(recorder(reply).invoke).topics.create('', 'manual');
+    assert.deepEqual(result, reply);
   });
 });

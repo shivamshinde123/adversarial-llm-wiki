@@ -71,18 +71,20 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
         app: Object.keys(window.wiki.app),
         shell: Object.keys(window.wiki.shell),
         settings: Object.keys(window.wiki.settings),
+        topics: Object.keys(window.wiki.topics),
         frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell)
-          && Object.isFrozen(window.wiki.settings),
+          && Object.isFrozen(window.wiki.settings) && Object.isFrozen(window.wiki.topics),
         electron: typeof window.electron, ipcRenderer: typeof window.ipcRenderer
       })`,
     );
     const pass =
       JSON.stringify(shape) ===
       JSON.stringify({
-        top: ['app', 'shell', 'settings'],
+        top: ['app', 'shell', 'settings', 'topics'],
         app: ['getInfo', 'openLogs'],
         shell: ['openExternal'],
         settings: ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel'],
+        topics: ['list', 'get', 'create', 'readPage', 'lint'],
         frozen: true,
         electron: 'undefined',
         ipcRenderer: 'undefined',
@@ -102,6 +104,30 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
       'settings reply says only whether a key is set',
       apiKey !== undefined && JSON.stringify(Object.keys(apiKey)) === '["configured"]' && typeof apiKey['configured'] === 'boolean',
       { apiKeyFields: apiKey === undefined ? null : Object.keys(apiKey), model: view['model'] },
+    );
+  });
+
+  await attempt('renderer script started', async () => {
+    // start() writes the version line after its first IPC round trip; a renderer
+    // that threw while loading (a missing element, a bundling error) never does.
+    let status = '';
+    for (let i = 0; i < 100 && !status.startsWith('Version'); i += 1) {
+      status = await evaluate<string>(window, `document.getElementById('status')?.textContent ?? ''`);
+      if (!status.startsWith('Version')) await delay(100);
+    }
+    record('renderer script started', status.startsWith('Version'), status);
+  });
+
+  await attempt('topic list answered through the helper', async () => {
+    const outcome = await evaluate<unknown>(
+      window,
+      `window.wiki.topics.list().then((r) => ({ topics: r.topics.length, fields: Object.keys(r) }), (e) => 'failed: ' + e.message)`,
+    );
+    const shape = outcome as { topics?: unknown; fields?: unknown };
+    record(
+      'topic list answered through the helper',
+      typeof shape.topics === 'number' && JSON.stringify(shape.fields) === '["topics"]',
+      outcome,
     );
   });
 

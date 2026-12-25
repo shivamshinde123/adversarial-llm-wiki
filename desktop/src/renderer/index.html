@@ -14,25 +14,111 @@
   <body>
     <header class="topbar">
       <h1 id="app-title">Adversarial Wiki</h1>
+      <p class="status" id="status" role="status">Starting…</p>
       <button id="open-settings" type="button" hidden>Settings</button>
     </header>
 
-    <main class="shell" aria-labelledby="app-title">
-      <p class="status" id="status" role="status">Starting…</p>
-
-      <section id="home-view" hidden aria-label="Home">
-        <p class="lede">
-          Compile two opposing wikis on any topic, then debate them to surface the hidden assumption each side makes.
-        </p>
+    <div class="library" id="home-view" hidden>
+      <nav class="sidebar" aria-labelledby="topics-title">
+        <div class="sidebar-head">
+          <h2 id="topics-title">Topics</h2>
+          <button id="topics-refresh" type="button" class="icon-button" title="Reload the topic list" aria-label="Reload the topic list">↻</button>
+        </div>
+        <button id="new-topic" type="button" class="primary new-topic">+ New topic</button>
+        <p class="message" id="topics-status" role="status"></p>
+        <button id="topics-retry" type="button" hidden>Try again</button>
+        <ul class="topic-list" id="topic-list"></ul>
         <p class="notice" id="home-key-notice" hidden>
           No API key is set, so compiling and debating are off. You can still browse your topics. Add a key in
           Settings.
         </p>
-        <p>
+        <p class="hint">
           <a id="project-link" href="https://github.com/shivamshinde123/adversarial-llm-wiki">Project on GitHub</a>
         </p>
+      </nav>
+
+      <section class="topic-view" aria-label="Topic">
+        <p class="topic-empty message" id="topic-empty" role="status">Choose a topic to read its wikis.</p>
+        <div id="topic-detail" hidden>
+          <div class="topic-head">
+            <h2 id="topic-title"></h2>
+            <span id="topic-mode"></span>
+            <span class="hint" id="topic-compiled"></span>
+          </div>
+          <div class="tab-strip" role="tablist" aria-label="Topic sections">
+            <button type="button" role="tab" id="tab-wiki" aria-selected="true" aria-controls="wiki-tab-panel">Wiki</button>
+          </div>
+          <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki">
+            <div class="wiki-toolbar">
+              <div class="side-tabs" id="wiki-side-tabs" role="tablist" aria-label="Wiki side" hidden>
+                <button type="button" role="tab" id="wiki-tab-pro" aria-controls="wiki-pane-pro">Pro</button>
+                <button type="button" role="tab" id="wiki-tab-con" aria-controls="wiki-pane-con">Con</button>
+              </div>
+              <div class="layout-switch" role="group" aria-label="Layout">
+                <button type="button" id="layout-split" aria-pressed="true">Side by side</button>
+                <button type="button" id="layout-tabs" aria-pressed="false">Tabs</button>
+              </div>
+            </div>
+            <div class="wiki-panes" id="wiki-panes" data-layout="split">
+              <article class="wiki-pane" id="wiki-pane-pro" data-side="pro" aria-labelledby="wiki-heading-pro" role="tabpanel">
+                <h3 class="pane-heading" id="wiki-heading-pro">Pro</h3>
+                <div class="wiki-nav" id="wiki-nav-pro"></div>
+                <p class="message" id="wiki-status-pro" role="status"></p>
+                <div class="markdown" id="wiki-content-pro" tabindex="-1"></div>
+                <div class="wiki-sources" id="wiki-sources-pro" hidden>
+                  <h4>Sources</h4>
+                  <ul id="wiki-sources-list-pro"></ul>
+                </div>
+                <details class="wiki-log" id="wiki-log-pro" hidden>
+                  <summary>Compilation log</summary>
+                  <div class="markdown" id="wiki-log-content-pro"></div>
+                </details>
+              </article>
+              <article class="wiki-pane" id="wiki-pane-con" data-side="con" aria-labelledby="wiki-heading-con" role="tabpanel">
+                <h3 class="pane-heading" id="wiki-heading-con">Con</h3>
+                <div class="wiki-nav" id="wiki-nav-con"></div>
+                <p class="message" id="wiki-status-con" role="status"></p>
+                <div class="markdown" id="wiki-content-con" tabindex="-1"></div>
+                <div class="wiki-sources" id="wiki-sources-con" hidden>
+                  <h4>Sources</h4>
+                  <ul id="wiki-sources-list-con"></ul>
+                </div>
+                <details class="wiki-log" id="wiki-log-con" hidden>
+                  <summary>Compilation log</summary>
+                  <div class="markdown" id="wiki-log-content-con"></div>
+                </details>
+              </article>
+            </div>
+          </div>
+        </div>
       </section>
 
+      <dialog id="new-topic-dialog" aria-labelledby="new-topic-title">
+        <form id="new-topic-form" method="dialog" novalidate>
+          <h2 id="new-topic-title">New topic</h2>
+          <label for="new-topic-name">Name</label>
+          <input id="new-topic-name" type="text" autocomplete="off" spellcheck="false" maxlength="300" aria-describedby="new-topic-message" />
+          <p class="message" id="new-topic-message" role="alert"></p>
+          <fieldset class="mode-choice">
+            <legend>Mode</legend>
+            <label class="radio">
+              <input type="radio" name="mode" value="manual" checked />
+              <span><strong>Manual</strong>: you add source files for each side.</span>
+            </label>
+            <label class="radio">
+              <input type="radio" name="mode" value="auto" />
+              <span><strong>Auto</strong>: the app searches the web for each side.</span>
+            </label>
+          </fieldset>
+          <div class="actions">
+            <button id="new-topic-create" type="submit" class="primary" disabled>Create topic</button>
+            <button id="new-topic-cancel" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+
+    <main class="shell" aria-labelledby="app-title">
       <section id="first-run-view" hidden aria-labelledby="first-run-title">
         <h2 id="first-run-title">Welcome</h2>
 

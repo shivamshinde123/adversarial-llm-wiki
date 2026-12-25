@@ -169,10 +169,13 @@ screen's "Test key" button uses it.
 
 - **Params:** none.
 - **Result:** `{"topics_dir": "<path>", "topics": [<topic summary>, ...]}`, sorted by name ignoring case.
-  - Each topic summary is `{"name", "mode", "compiled": {"pro": bool, "con": bool}, "debates": int, "busy": bool}`.
+  - Each topic summary is `{"name", "mode", "compiled": {"pro": bool, "con": bool}, "last_compiled", "debates": int, "busy": bool}`.
   - `mode` is `"manual"` when `raw/` exists, `"auto"` when either side has a
     `sources.json`, and `null` otherwise (a topic that was never compiled).
   - `compiled` is true for a side with an `index.md`.
+  - `last_compiled` is when the newer of the two `index.md` files was last
+    written, as a UTC timestamp (`YYYY-MM-DDTHH:MM:SSZ`), or `null` when
+    neither side is compiled.
   - `busy` is true while this helper runs a job on the topic.
 - **Notes:** hidden entries, symlinks, files, and folders whose names are not
   valid topic names are skipped. A missing topics folder gives an empty list.
@@ -203,6 +206,30 @@ the same without `raw/`.
     reserves: `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`,
     `CONIN$`, `CONOUT$`, in any letter case, with or without an extension.
   - `topic_exists`: a topic of that name exists, ignoring letter case.
+
+### `wiki.read`
+
+Returns the text of one page of a side's wiki, such as `index.md`, `log.md`
+or a concept page. Use the names `topics.get` lists in `sides.<side>.pages`.
+It needs no network and no API key, and is answered inline.
+
+- **Params:**
+  - `topic` (string), `side` (`"pro"` or `"con"`).
+  - `page` (string): one file name ending in `.md`, with the same rules as a
+    source file name in `sources.add`.
+- **Result:** `{"topic", "side", "page", "content", "modified"}`
+  - `content` is the page's markdown. Bytes that are not valid UTF-8 are
+    replaced with U+FFFD.
+  - `modified` is the file's last write time as a UTC timestamp.
+- **Errors:**
+  - `page_not_found`: `wiki/<side>/<page>` does not exist, is not a regular
+    file, or resolves to a path outside the topics folder (a symlinked page or
+    side folder is never followed). `data` has `page` and `side`.
+  - `io_error`: the page is larger than 4 MiB, or could not be read.
+  - `invalid_params`, `invalid_topic_name`, `topic_not_found`.
+
+All wiki text is model output grounded in fetched web pages. Treat it as
+untrusted: the app sanitizes it before rendering.
 
 ### `sources.add`
 
@@ -369,6 +396,7 @@ API key, and is answered inline (it is not a job).
 | `wiki_swap_failed` | A new wiki was built but could not replace the old one (on Windows, usually a file open in another program). The message names the folder. |
 | `source_exists` | `sources.add` for a file that exists, without `replace`. |
 | `source_not_found` | `sources.remove` for a file that does not exist. |
+| `page_not_found` | `wiki.read` for a page that does not exist or is not a regular file; `data` has `page` and `side`. |
 | `debate_not_found` | No debate with that id, or the id is not a plain folder name. |
 | `debate_state` | The debate cannot take a round: no or damaged `state.json`, round limit reached, empty answer, or another round in progress. |
 | `job_not_found` | `job.cancel` for an id with no running job. |
@@ -409,8 +437,5 @@ ignore fields they do not know.
 
 ## Not in version 1
 
-- **Reading wiki pages:** there is no method to read the text of a wiki page.
-  The topic library and wiki browser (issue G) may add one, such as
-  `wiki.read`, or have the main process read files under the topics folder.
 - **Streaming argument text:** debate arguments are not streamed token by
   token. Optional for issue I.

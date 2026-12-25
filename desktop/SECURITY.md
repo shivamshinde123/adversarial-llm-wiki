@@ -28,21 +28,46 @@ and update this file in the same pull request.
 | 10 | Do not use `enableBlinkFeatures` | Pass | Never set; the test asserts the key is absent from the pinned preferences. | `src/main/policy.ts` | `test/policy.test.ts` |
 | 11 | Do not use `allowpopups` for WebViews | N/A | The app uses no `<webview>`: `webviewTag: false`, and `will-attach-webview` is cancelled on every WebContents as a second guard. | `src/main/policy.ts`, `src/main/harden.ts` | `test/harden.test.ts` ("never attaches a webview") |
 | 12 | Verify WebView options before creation | N/A | Same as item 11: no webview can attach, so there are no webview options to verify. | `src/main/harden.ts` | `test/harden.test.ts` |
-| 13 | Disable or limit navigation | Pass | `will-navigate`, `will-frame-navigate` and `will-redirect` are cancelled for every URL except the renderer entry point, on every WebContents (`web-contents-created`). Links in the page are intercepted and sent to the confirmed external-link flow instead of navigating. | `src/main/harden.ts` (`hardenWebContents`), `src/main/main.ts`, `src/renderer/renderer.ts` | `test/harden.test.ts`, `test/policy.test.ts`; self-check "navigation blocked" |
+| 13 | Disable or limit navigation | Pass | `will-navigate`, `will-frame-navigate` and `will-redirect` are cancelled for every URL except the renderer entry point, on every WebContents (`web-contents-created`). Every click on a link in the page is cancelled before it can navigate: a `[[wiki-link]]` opens its page inside the app, an `http(s)` link goes to the confirmed external-link flow, and any other link (`file:`, `javascript:`, `data:`, UNC, custom handlers) does nothing. Middle-clicks on links are cancelled too. | `src/main/harden.ts` (`hardenWebContents`), `src/main/main.ts`, `src/renderer/wiki-markdown.ts` (`routeLinkClick`), `src/renderer/renderer.ts` | `test/harden.test.ts`, `test/policy.test.ts`, `test/wiki-markdown.test.ts` ("a file:// link does nothing"), `test/renderer-boot.test.ts`; self-check "navigation blocked" |
 | 14 | Disable or limit creation of new windows | Pass | `setWindowOpenHandler` returns `{ action: 'deny' }` for every URL on every WebContents. A denied `http(s)` URL is passed to the confirmation step (item 15) and is never opened in an Electron window. | `src/main/harden.ts` | `test/harden.test.ts`; self-check "window.open denied and routed to confirmation" |
 | 15 | Do not use `shell.openExternal` with untrusted content | Pass | `shell.openExternal` is called from one place, after (a) a scheme filter that allows only `http:` and `https:` URLs with a host, no credentials, no whitespace, control characters or backslashes, and at most 2,048 characters; (b) a dialog that shows the exact URL and defaults to Cancel; (c) a second filter pass on the confirmed string. Only one dialog can be open at a time. `file:`, `javascript:`, `ms-*`, `search-ms:`, UNC and other handler URLs are refused before any prompt. | `src/shared/ipc-contract.ts` (`parseExternalUrl`), `src/main/external-links.ts`, `src/main/main.ts` | `test/ipc-contract.test.ts`, `test/external-links.test.ts`, `test/ipc-handlers.test.ts`; self-check "non-http external link refused" |
 | 16 | Use a current version of Electron | Pass | Electron 45.8.2, the current stable major on 2026-12-24 (supported lines: 45, 44, 43). See the upgrade plan below. | `package.json` | `test/packaging-config.test.ts` (pins major 45 and exact versions) |
-| 17 | Validate the `sender` of all IPC messages | Pass | Every handler first checks that the message came from the **main frame** of a window the shell created, whose `senderFrame.origin` is `app://wiki` and whose URL is on `app://wiki`. Otherwise it throws one generic `IPC request rejected` error. Every argument is then validated (exact count, type and format); a validation failure gets the same generic error. A handler that fails for any other reason throws one generic `The request could not be completed` error: no stack trace, path, credential-store detail or upstream error text reaches the renderer, and the detail (error name and code only) goes to the main-process log. The preload also validates results and copies only the known fields before handing them to the page. | `src/main/ipc.ts`, `src/main/policy.ts` (`isTrustedIpcSender`), `src/shared/ipc-contract.ts`, `src/shared/settings-contract.ts` | `test/ipc-handlers.test.ts` (remote, `file:`, look-alike host, port, opaque origin, mismatched origin, sub-frame, unknown window and missing frame are all rejected on every channel; malformed arguments; failing handlers give only the generic error); `test/renderer-api.test.ts`; self-check "IPC from an untrusted window rejected by main" |
+| 17 | Validate the `sender` of all IPC messages | Pass | Every handler first checks that the message came from the **main frame** of a window the shell created, whose `senderFrame.origin` is `app://wiki` and whose URL is on `app://wiki`. Otherwise it throws one generic `IPC request rejected` error. Every argument is then validated (exact count, type and format); a validation failure gets the same generic error. A handler that fails for any other reason throws one generic `The request could not be completed` error: no stack trace, path, credential-store detail or upstream error text reaches the renderer, and the detail (error name and code only) goes to the main-process log. The preload also validates results and copies only the known fields before handing them to the page. Topic names are checked with the core's rules, wiki page names must be one portable `.md` file name, and side and mode are enums, so the page can never name a path. Helper replies for the topic library are parsed down to the fields the library shows (no filesystem paths). | `src/main/ipc.ts`, `src/main/policy.ts` (`isTrustedIpcSender`), `src/shared/ipc-contract.ts`, `src/shared/settings-contract.ts`, `src/shared/topics-contract.ts`, `src/main/topics-service.ts` | `test/ipc-handlers.test.ts` (remote, `file:`, look-alike host, port, opaque origin, mismatched origin, sub-frame, unknown window and missing frame are all rejected on every channel; malformed arguments, including traversal and reserved names on the topic channels; failing handlers give only the generic error); `test/renderer-api.test.ts`, `test/topics-contract.test.ts`, `test/topics-service.test.ts`; self-check "IPC from an untrusted window rejected by main" |
 | 18 | Avoid `file://`; prefer a custom protocol | Pass | The renderer is served from the privileged standard scheme `app://wiki` by `protocol.handle`. The handler allows only GET and HEAD, an allowlist of file types, and paths inside the renderer bundle (traversal and encoded separators refused). The `GrantFileProtocolExtraPrivileges` fuse is off. | `src/main/renderer-protocol.ts`, `src/main/policy.ts` (`resolveRendererAsset`), `electron-builder.json` | `test/policy.test.ts`, `test/csp.test.ts` |
 | 19 | Check which fuses you can change | Pass | Set by electron-builder at package time: `RunAsNode` off, `EnableCookieEncryption` on, `EnableNodeOptionsEnvironmentVariable` off, `EnableNodeCliInspectArguments` off, `EnableEmbeddedAsarIntegrityValidation` on, `OnlyLoadAppFromAsar` on, `LoadBrowserProcessSpecificV8Snapshot` off, `GrantFileProtocolExtraPrivileges` off. `scripts/verify-fuses.mjs` reads the fuse wire back from the packaged executable and fails CI on any mismatch. | `electron-builder.json`, `scripts/verify-fuses.mjs` | `test/packaging-config.test.ts`; CI step "Verify fuses in the packaged executable" |
-| 20 | Do not expose Electron APIs to untrusted web content | Pass | The preload exposes one deeply frozen object, `window.wiki`: `app.getInfo()`, `app.openLogs()`, `shell.openExternal(url)`, and `settings.get()`, `setApiKey(key)`, `removeApiKey()`, `testApiKey()`, `chooseWorkspace('default' \| 'browse')`, `setModel(model)`. The page never receives `ipcRenderer`, channel names, events or any Electron object; the preload refuses channels outside the contract. The page cannot pass a filesystem path: the workspace is either the default or a folder the owner picks in a main-process dialog, and the logs folder is fixed by the main process. | `src/preload/preload.ts`, `src/shared/renderer-api.ts` | `test/renderer-api.test.ts`; self-check "only window.wiki API exposed" |
+| 20 | Do not expose Electron APIs to untrusted web content | Pass | The preload exposes one deeply frozen object, `window.wiki`: `app.getInfo()`, `app.openLogs()`, `shell.openExternal(url)`, and `settings.get()`, `setApiKey(key)`, `removeApiKey()`, `testApiKey()`, `chooseWorkspace('default' \| 'browse')`, `setModel(model)`, and `topics.list()`, `get(topic)`, `create(name, mode)`, `readPage(topic, side, page)`, `lint(topic)`. The page never receives `ipcRenderer`, channel names, events or any Electron object; the preload refuses channels outside the contract. The page cannot pass a filesystem path: the workspace is either the default or a folder the owner picks in a main-process dialog, and the logs folder is fixed by the main process. | `src/preload/preload.ts`, `src/shared/renderer-api.ts` | `test/renderer-api.test.ts`; self-check "only window.wiki API exposed" |
 
 ## Other hardening
 
 - Single-instance lock; the application menu is removed in packaged builds; DevTools are off in packaged builds.
 - Renderer responses also send `X-Content-Type-Options: nosniff`, `Cross-Origin-Opener-Policy: same-origin`,
   `Cross-Origin-Resource-Policy: same-origin`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
-- No runtime npm dependencies: everything the app runs is bundled by esbuild from this package.
+- No runtime npm dependencies: everything the app runs is bundled by esbuild from this package. The
+  renderer bundles two libraries, pinned as dev dependencies: markdown-it 15.2.1 (MIT, with its
+  dependencies `entities`, `linkify-it`, `mdurl`, `punycode.js`, `uc.micro`) and DOMPurify 3.5.2
+  (MPL-2.0 or Apache-2.0). The build writes their licenses to `dist/renderer/THIRD_PARTY_NOTICES.txt`,
+  which ships in the package. jsdom is used by tests only.
+
+## Rendering untrusted wiki text
+
+Wiki pages are model output over fetched web pages, so the topic library treats them as hostile
+(`src/renderer/wiki-markdown.ts`). On top of the CSP (item 7):
+
+1. markdown-it runs with `html: false`: raw HTML in a page is escaped and shown as text. Images are
+   rendered as their alt text, so no URL is ever loaded.
+2. DOMPurify sanitizes the HTML with an allowlist of formatting tags and only the `href`, `title`,
+   `class`, `data-wiki-page` and `start` attributes (no `style`, `src`, `id` or event handlers), and only
+   `http(s)://` or `#` URLs.
+3. A DOMPurify hook rewrites every anchor: a `[[wiki-link]]` keeps only a checked page name, an external
+   link keeps only a URL that passes `parseExternalUrl` (the filter in front of `shell.openExternal`), and
+   any other link loses its `href` and becomes inert text. Frontmatter `sources` are linked the same way.
+4. The sanitized result is inserted as a DOM fragment; every other value the library shows is set with
+   `textContent`.
+
+`[[wiki-links]]` resolve the way `adversarial-wiki lint` checks them (the link text is a page name or
+slugifies to one); a broken link is shown as text. Tests: `test/wiki-markdown.test.ts` (a fixture article
+with `<script>`, event handlers, `javascript:`, `file:`, `data:`, UNC and custom-scheme links, images,
+forms, SVG and styles renders inert), `test/library.test.ts`, `test/renderer-boot.test.ts`.
 - No signing configuration and no certificates. Builds are unsigned, per-user and need no admin rights.
 - No auto-update and no publishing (`publish: null`).
 - The Anthropic API key is handled only by the main process; see [API key storage](#api-key-storage).
@@ -133,14 +158,15 @@ reports are opened with `wx` and never overwrite a file (`src/main/test-hooks.ts
 table above against the real session, protocol and IPC wiring, write a JSON report and exit (0 on pass).
 Every probe targets a URL that the shell blocks, so nothing leaves the machine, and the external-link
 confirmation is declined automatically so nothing is opened. CI runs it against the packaged Windows build
-on every pull request. The switch only writes that report; it adds no IPC channel and grants nothing to the
+on every pull request. It also checks that the renderer script started and that `window.wiki.topics.list()`
+is answered through the helper with only the fields the library uses. The switch only writes that report; it adds no IPC channel and grants nothing to the
 renderer. The helper starts as in a normal launch and is stopped before the app exits.
 
 ### Helper smoke test
 
 `--helper-smoke-output=<absolute path>.json` opens no window. It starts the helper in **fake mode**
 (`--fake`: canned model answers, made-up search results and fetches, so nothing leaves the machine and
-nothing is billed) with a placeholder key sent through `configure`, then runs an auto compile, a debate,
+nothing is billed) with a placeholder key sent through `configure`, then runs an auto compile, a wiki page read, a debate,
 lint, a cooperative cancel, a crash and restart, and a stop, and records the handshake times. It also starts
 the helper once exactly as a normal launch does and checks that fake mode is off. Fake mode is never used
 outside this switch. CI runs it against the packaged app with every Python removed from `PATH`, then checks
@@ -153,6 +179,8 @@ or unprivileged user namespaces; without either, Chromium refuses to start sandb
 
 - `npm audit --omit=dev --audit-level=high` must pass; CI runs it on every pull request. On 2026-12-24 it
   reported 0 vulnerabilities (the package has no production dependencies).
+- markdown-it, DOMPurify and jsdom are dev dependencies, so that audit does not cover them. On 2026-12-25
+  the full `npm audit` reported no finding in any of them or their dependencies.
 - The full audit (`npm audit`, including dev tools) reported 8 findings on 2026-12-24, all inside
   `electron-builder` 26.18.0's dependency tree: 1 high (`tar` 7.5.24, fixed only in 8.x, outside the `^7`
   range that `app-builder-lib` and `node-gyp` require) and 7 moderate (`minimatch` and `semver`, reported

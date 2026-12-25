@@ -3,8 +3,8 @@
  * with `--helper-smoke-output=<file>` (see `test-hooks.ts`). The helper runs
  * in fake mode, so compile and debate go end to end with no model call, no
  * web search and no cost. It records handshake (cold-start) time, a full
- * auto compile, a debate, lint, a cooperative cancel, a crash and restart,
- * and that stopping leaves no helper process behind.
+ * auto compile, a wiki page read, a debate, lint, a cooperative cancel, a
+ * crash and restart, and that stopping leaves no helper process behind.
  *
  * Electron-free: `main.ts` passes in a factory that builds the helper.
  */
@@ -171,6 +171,21 @@ export async function runHelperSmoke(ctx: SmokeContext): Promise<SmokeReport> {
       return {
         pass: sides['pro'] === 'compiled' && sides['con'] === 'compiled' && Array.isArray(pages) && pages.includes('index.md'),
         detail: { sides, events: events.length, proPages: pages },
+      };
+    });
+
+    await step('wiki page read', async () => {
+      const page = record(await helper.request('wiki.read', { topic: 'smoke', side: 'pro', page: 'index.md' }));
+      const listed = record(await helper.request('topics.list'));
+      const smoke = (listed['topics'] as Array<Record<string, unknown>> | undefined)?.find((t) => t['name'] === 'smoke');
+      const refused = await helper.request('wiki.read', { topic: 'smoke', side: 'pro', page: '../../smoke.md' }).then(
+        () => 'answered',
+        (error: unknown) => (error instanceof HelperError ? error.code : String(error)),
+      );
+      const content = typeof page['content'] === 'string' ? page['content'] : '';
+      return {
+        pass: content.includes('[[') && typeof smoke?.['last_compiled'] === 'string' && refused === 'invalid_params',
+        detail: { bytes: content.length, lastCompiled: smoke?.['last_compiled'] ?? null, refused },
       };
     });
 

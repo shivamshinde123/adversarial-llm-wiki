@@ -48,6 +48,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, TextIO
 
@@ -83,6 +84,8 @@ PROTOCOL_VERSION = 1
 MAX_LINE_BYTES = 16 * 1024 * 1024
 #: Largest source file ``sources.add`` accepts, in UTF-8 bytes.
 MAX_SOURCE_BYTES = 8 * 1024 * 1024
+#: Largest wiki page ``wiki.read`` returns, in bytes.
+MAX_PAGE_BYTES = 4 * 1024 * 1024
 #: Longest request id accepted when it is a string.
 MAX_ID_LENGTH = 128
 #: Longest debate question, in characters.
@@ -131,6 +134,7 @@ WIKI_NOT_COMPILED = "wiki_not_compiled"
 WIKI_SWAP_FAILED = "wiki_swap_failed"
 SOURCE_EXISTS = "source_exists"
 SOURCE_NOT_FOUND = "source_not_found"
+PAGE_NOT_FOUND = "page_not_found"
 DEBATE_NOT_FOUND = "debate_not_found"
 DEBATE_STATE = "debate_state"
 JOB_NOT_FOUND = "job_not_found"
@@ -402,30 +406,46 @@ def _bounded_text(params: dict, name: str, limit: int, *, required: bool) -> str
     return value.strip()
 
 
+def _file_name_problem(name: str) -> str | None:
+    """Why ``name`` is not one portable file name, or None when it is."""
+    if not name or name != name.strip():
+        return "must not be empty or start or end with whitespace"
+    if len(name) > _MAX_FILENAME_LENGTH:
+        return f"must be at most {_MAX_FILENAME_LENGTH} characters"
+    if "/" in name or "\\" in name or name in {".", ".."}:
+        return "must be a file name, not a path"
+    if name.startswith("."):
+        return "must not start with a dot"
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
+        return "must not contain control characters"
+    if any(ch in _WINDOWS_FORBIDDEN_CHARS for ch in name):
+        return f"must not contain any of {' '.join(_WINDOWS_FORBIDDEN_CHARS)}"
+    if name.endswith((".", " ")):
+        return "must not end with a dot or a space"
+    if name.split(".", 1)[0].rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES:
+        return "uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-9, LPT1-9)"
+    return None
+
+
 def _source_filename(params: dict) -> str:
     """Validate a source file name: one portable component, supported type."""
     name = params["filename"]
-    problem = None
-    if not name or name != name.strip():
-        problem = "must not be empty or start or end with whitespace"
-    elif len(name) > _MAX_FILENAME_LENGTH:
-        problem = f"must be at most {_MAX_FILENAME_LENGTH} characters"
-    elif "/" in name or "\\" in name or name in {".", ".."}:
-        problem = "must be a file name, not a path"
-    elif name.startswith("."):
-        problem = "must not start with a dot"
-    elif any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
-        problem = "must not contain control characters"
-    elif any(ch in _WINDOWS_FORBIDDEN_CHARS for ch in name):
-        problem = f"must not contain any of {' '.join(_WINDOWS_FORBIDDEN_CHARS)}"
-    elif name.endswith((".", " ")):
-        problem = "must not end with a dot or a space"
-    elif name.split(".", 1)[0].rstrip(" ").upper() in _WINDOWS_RESERVED_NAMES:
-        problem = "uses a name reserved by Windows (CON, PRN, AUX, NUL, COM1-9, LPT1-9)"
-    elif Path(name).suffix.lower() not in _SOURCE_SUFFIXES:
+    problem = _file_name_problem(name)
+    if problem is None and Path(name).suffix.lower() not in _SOURCE_SUFFIXES:
         problem = "must end in .md, .txt or .url"
     if problem:
         raise _invalid_params(f"Source file name {problem}.", "filename")
+    return name
+
+
+def _page_name(params: dict) -> str:
+    """Validate a wiki page name: one portable ``.md`` file name."""
+    name = params["page"]
+    problem = _file_name_problem(name)
+    if problem is None and Path(name).suffix.lower() != ".md":
+        problem = "must end in .md"
+    if problem:
+        raise _invalid_params(f"Page name {problem}.", "page")
     return name
 
 
@@ -455,6 +475,23 @@ def _topic_mode(topic_dir: Path) -> str | None:
 
 def _compiled(topic_dir: Path) -> dict[str, bool]:
     return {side: (topic_dir / "wiki" / side / "index.md").is_file() for side in _SIDES}
+
+
+def _utc_timestamp(seconds: float) -> str:
+    return datetime.fromtimestamp(seconds, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _last_compiled(topic_dir: Path) -> str | None:
+    """When the newest ``index.md`` was written (UTC), or None if neither side has one."""
+    times = []
+    for side in _SIDES:
+        index = topic_dir / "wiki" / side / "index.md"
+        try:
+            if index.is_file():
+                times.append(index.stat().st_mtime)
+        except OSError:
+            continue
+    return _utc_timestamp(max(times)) if times else None
 
 
 def _visible_files(directory: Path, suffixes: frozenset[str] | None = None) -> list[Path]:
@@ -562,6 +599,7 @@ class Server:
             "topics.list": self._topics_list,
             "topics.get": self._topics_get,
             "topics.create": self._topics_create,
+            "wiki.read": self._wiki_read,
             "sources.add": self._sources_add,
             "sources.remove": self._sources_remove,
             "compile.start": self._compile_start,
@@ -817,6 +855,7 @@ class Server:
             "name": name,
             "mode": _topic_mode(topic_dir),
             "compiled": _compiled(topic_dir),
+            "last_compiled": _last_compiled(topic_dir),
             "debates": len(_debate_dirs(topic_dir)),
             "busy": running is not None,
         }
@@ -876,6 +915,31 @@ class Server:
 
         topic_dir = init_topic_dirs(topic, mode, self._topics_dir)
         return self._topic_summary(topic, topic_dir)
+
+    def _wiki_read(self, request_id: int | str, params: dict) -> dict:
+        _check_params(params, {"topic": (str, True), "side": (str, True), "page": (str, True)})
+        topic, side, page = _topic(params), _side(params), _page_name(params)
+        topic_dir = require_topic_dir(topic, self._topics_dir)
+        target = topic_dir / "wiki" / side / page
+        missing = ProtocolError(
+            PAGE_NOT_FOUND, f"No page named '{page}' in the {side} wiki.", {"page": page, "side": side},
+        )
+        # Only regular files directly in wiki/<side>/; a symlink could point anywhere.
+        if target.is_symlink() or not target.is_file() or target.parent.is_symlink():
+            raise missing
+        root = get_topics_dir(self._topics_dir).resolve()
+        if not target.resolve().is_relative_to(root):
+            raise missing
+        stat = target.stat()
+        if stat.st_size > MAX_PAGE_BYTES:
+            raise ProtocolError(
+                IO_ERROR, f"'{page}' is larger than {MAX_PAGE_BYTES // (1024 * 1024)} MiB and was not read.",
+            )
+        content = target.read_text(encoding="utf-8", errors="replace")
+        return {
+            "topic": topic, "side": side, "page": page, "content": content,
+            "modified": _utc_timestamp(stat.st_mtime),
+        }
 
     def _sources_add(self, request_id: int | str, params: dict) -> dict:
         _check_params(params, {

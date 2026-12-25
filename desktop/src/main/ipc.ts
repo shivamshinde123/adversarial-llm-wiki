@@ -28,7 +28,9 @@ import {
   type WorkspaceChoice,
   type WorkspaceChoiceResult,
 } from '../shared/settings-contract.ts';
+import { parseCreateTopicArgs, parseReadPageArgs, parseTopicArgs } from '../shared/topics-contract.ts';
 import { isTrustedIpcSender, type IpcSenderInfo } from './policy.ts';
+import type { TopicsHandlers } from './topics-service.ts';
 
 /** The only error text the renderer sees when the main process refuses a request. */
 export const IPC_REJECTED_MESSAGE = 'IPC request rejected';
@@ -74,6 +76,7 @@ export interface IpcDependencies {
   /** Opens the logs folder in the file manager; resolves whether it opened. */
   readonly openLogs: () => Promise<boolean>;
   readonly settings: SettingsHandlers;
+  readonly topics: TopicsHandlers;
   /** WebContents IDs of windows the shell created for the bundled renderer. */
   readonly trustedWebContentsIds: ReadonlySet<number>;
   readonly onRejected?: (channel: IpcChannel, reason: string) => void;
@@ -161,6 +164,23 @@ export function createIpcHandlers(deps: IpcDependencies): ReadonlyMap<IpcChannel
       IPC_CHANNELS.settingsSetModel,
       guard(IPC_CHANNELS.settingsSetModel, (args) => deps.settings.setModel(parseSetModelArgs(args))),
     ],
+    [IPC_CHANNELS.topicsList, guard(IPC_CHANNELS.topicsList, noArgs(() => deps.topics.list()))],
+    [IPC_CHANNELS.topicsGet, guard(IPC_CHANNELS.topicsGet, (args) => deps.topics.get(parseTopicArgs(args)))],
+    [
+      IPC_CHANNELS.topicsCreate,
+      guard(IPC_CHANNELS.topicsCreate, (args) => {
+        const { name, mode } = parseCreateTopicArgs(args);
+        return deps.topics.create(name, mode);
+      }),
+    ],
+    [
+      IPC_CHANNELS.topicsReadPage,
+      guard(IPC_CHANNELS.topicsReadPage, (args) => {
+        const { topic, side, page } = parseReadPageArgs(args);
+        return deps.topics.readPage(topic, side, page);
+      }),
+    ],
+    [IPC_CHANNELS.topicsLint, guard(IPC_CHANNELS.topicsLint, (args) => deps.topics.lint(parseTopicArgs(args)))],
   ]);
 }
 

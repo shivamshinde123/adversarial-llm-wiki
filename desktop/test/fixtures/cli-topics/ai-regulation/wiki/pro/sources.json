@@ -1,0 +1,18 @@
+{
+  "sources": [
+    {
+      "url": "https://example.org/safety-report",
+      "title": "safety-report",
+      "used_in": [
+        "safety-standards.md"
+      ]
+    },
+    {
+      "url": "https://example.org/eu-act",
+      "title": "eu-act",
+      "used_in": [
+        "safety-standards.md"
+      ]
+    }
+  ]
+}
