@@ -315,11 +315,15 @@ describe('topic library (renderer, jsdom)', () => {
     assert.equal(library.section, 'debates');
     assert.equal($('#debates-tab-panel')!.hidden, false);
     assert.equal($('#compile-tab-panel')!.hidden, true);
-    // Arrow keys move through the three tabs and wrap around.
+    // Arrow keys move through the four tabs and wrap around.
     const key = (target: Element, k: string) => target.dispatchEvent(new (target.ownerDocument.defaultView!.KeyboardEvent)('keydown', { key: k, bubbles: true }));
     key($('#tab-debates')!, 'ArrowRight');
+    assert.equal(library.section, 'health');
+    key($('#tab-health')!, 'ArrowRight');
     assert.equal(library.section, 'wiki');
     key($('#tab-wiki')!, 'ArrowLeft');
+    assert.equal(library.section, 'health');
+    key($('#tab-health')!, 'ArrowLeft');
     assert.equal(library.section, 'debates');
     key($('#tab-debates')!, 'ArrowLeft');
     assert.equal(library.section, 'compile');
