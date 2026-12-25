@@ -103,7 +103,7 @@ Events forward the core library's `Reporter` calls (see
 
 | `event` | `data` | Meaning |
 |---|---|---|
-| `stage` | `{"name", "message", "side"}` | A pipeline step starts or reports status. `name` is stable (for example `queries`, `search`, `fetch`, `compile`, `done`, `retrieve`, `retrieved`, `argue_pro`, `argue_con`, `assumptions`, `followup`); `message` is the line the CLI prints. |
+| `stage` | `{"name", "message", "side"}` | A pipeline step starts or reports status. `name` is stable (for example `queries`, `search`, `fetch`, `compile`, `done`, `retrieve`, `retrieved`, `argue_pro`, `argue_con`, `assumptions`, `followup`); `message` is the line the CLI prints. In a compile, `done` comes once per side, after that side's new wiki has replaced the old one, in both modes. |
 | `progress` | `{"name", "current", "total", "side"}` | Numeric progress: `fetch` source i of n and `compile` steps 1–5 per side, `articles` i of n, `debate` call 1–3. |
 | `warning` | `{"message", "side"}` | A recoverable problem: a URL could not be fetched, a search query failed, no search results for one side, a stale lock taken over. |
 | `log` | `{"message"}` | A verbatim block of CLI output, such as the formatted debate. |
