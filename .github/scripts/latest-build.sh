@@ -149,7 +149,18 @@ if ! $publish; then
 fi
 
 # 4. Publish: never replace the release with an older commit.
-current="$(gh api "repos/$repo/git/ref/tags/$TAG" --jq .object.sha 2>/dev/null || true)"
+# The commit the tag points at, or empty when there is no tag yet (first
+# publish, or after the channel was retired). On an error `gh api` prints the
+# error body on stdout, so only a successful lookup gives a SHA, and only a 404
+# means "no tag".
+current=""
+if ref="$(gh api "repos/$repo/git/ref/tags/$TAG" 2>/dev/null)"; then
+  current="$(jq -r '.object.sha // empty' <<< "$ref")"
+  [[ "$current" =~ ^[0-9a-f]{40}$ ]] || { echo "Unexpected answer reading the $TAG tag" >&2; exit 1; }
+elif [[ "$(jq -r '.status // empty' <<< "$ref" 2> /dev/null)" != 404 ]]; then
+  echo "Could not read the $TAG tag" >&2
+  exit 1
+fi
 if [[ -n "$current" && "$current" != "$sha" ]]; then
   relation="$(gh api "repos/$repo/compare/$sha...$current" --jq .status)"
   # "ahead": the published commit is a descendant of this one, so it is newer.

@@ -84,6 +84,9 @@ describe('latest-build.sh', () => {
     assert.match(script, /--prerelease=false --latest/);
     assert.doesNotMatch(script, /--prerelease(?!=false)|--draft(?!=false)/);
     assert.match(script, /compare\/\$sha\.\.\.\$current[\s\S]*== ahead/);
+    // A missing tag (404) means a first publish; gh prints the 404 body on stdout, so it is never taken as a SHA.
+    assert.doesNotMatch(script, /--jq \.object\.sha 2>\/dev\/null \|\| true/);
+    assert.match(script, /if ref="\$\(gh api "repos\/\$repo\/git\/ref\/tags\/\$TAG"[\s\S]*\^\[0-9a-f\]\{40\}\$[\s\S]*\.status \/\/ empty[\s\S]*!= 404/);
     // Only the tag ref is moved; no branch is ever written.
     assert.match(script, /git\/refs\/tags\/\$TAG/);
     assert.doesNotMatch(script, /refs\/heads|git push/);
