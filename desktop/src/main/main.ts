@@ -1,10 +1,11 @@
 /**
  * Electron main process: the only place with Node and OS access. It serves
  * the bundled renderer over `app://wiki`, locks down every WebContents and
- * the session, answers a small, validated IPC surface, and owns the bundled
- * Python helper process (started at launch, stopped before quit).
+ * the session, answers a small, validated IPC surface, owns the bundled
+ * Python helper process (started at launch, stopped before quit), and keeps
+ * the settings and the encrypted API key (see `settings-service.ts`).
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron';
 import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,10 +15,14 @@ import { hardenSession, hardenWebContents } from './harden.ts';
 import { helperCommand, helperEnvironment, HelperProcess } from './helper-process.ts';
 import { runHelperSmoke, writeHelperSmokeReport } from './helper-smoke.ts';
 import { createIpcHandlers, registerIpcHandlers } from './ipc.ts';
+import { describe, KeyStore } from './key-store.ts';
+import { createFileLogger, type Logger } from './logger.ts';
 import { APP_SCHEME, RENDERER_ENTRY_URL, secureWebPreferences } from './policy.ts';
 import { createBeforeQuitHandler } from './quit-guard.ts';
 import { createRendererProtocolHandler } from './renderer-protocol.ts';
 import { runSelfCheck, writeSelfCheckReport } from './self-check.ts';
+import { SettingsService } from './settings-service.ts';
+import { SettingsStore } from './settings-store.ts';
 import { parseTestHook } from './test-hooks.ts';
 
 // CI-only switches; a normal launch (and any launch without the CI env var) ignores them.
@@ -37,7 +42,19 @@ const openedUrls: string[] = [];
 /** The running Python helper; the smoke test swaps in its own fake-mode helper. */
 let helper: HelperProcess | null = null;
 
-function createHelper(options: { fake: boolean; cwd: string; configure?: () => Record<string, unknown> | null }): HelperProcess {
+/** The main-process log file, from `ready` on; the console before that. */
+let logger: Logger | null = null;
+const log = {
+  info: (line: string) => (logger ? logger.info(line) : console.log(line)),
+  warn: (line: string) => (logger ? logger.warn(line) : console.warn(line)),
+  error: (line: string) => (logger ? logger.error(line) : console.error(line)),
+};
+
+function createHelper(options: {
+  fake: boolean;
+  cwd: string;
+  configure?: () => Record<string, unknown> | null | Promise<Record<string, unknown> | null>;
+}): HelperProcess {
   const { command, args } = helperCommand({
     packaged: app.isPackaged,
     resourcesPath: process.resourcesPath,
@@ -55,13 +72,13 @@ function createHelper(options: { fake: boolean; cwd: string; configure?: () => R
     // The key is never in argv or env; it is sent in `configure` on stdin.
     launch: { command, args, env: helperEnvironment(process.env, process.platform), cwd: options.cwd },
     ...(options.configure ? { configure: options.configure } : {}),
-    onLog: (line) => console.log(`[helper] ${line}`),
-    onStateChange: (state, detail) => console.log(`[helper] ${state}: ${detail}`),
+    onLog: (line) => log.info(`[helper] ${line}`),
+    onStateChange: (state, detail) => log.info(`[helper] ${state}: ${detail}`),
   });
 }
 
 async function stopHelper(): Promise<void> {
-  await helper?.stop().catch((error: unknown) => console.error('[helper] stop failed', error));
+  await helper?.stop().catch((error: unknown) => log.error(`[helper] stop failed: ${describe(error)}`));
 }
 
 // Must run before the app is ready.
@@ -109,6 +126,20 @@ const openExternal = createExternalLinkOpener({
   },
 });
 
+async function chooseWorkspaceFolder(defaultPath: string): Promise<string | null> {
+  if (selfCheckOutput !== null) return null;
+  const options = {
+    title: 'Choose the workspace folder',
+    buttonLabel: 'Use this folder',
+    defaultPath,
+    properties: ['openDirectory' as const, 'createDirectory' as const, 'dontAddToRecent' as const],
+  };
+  const result =
+    mainWindow !== null ? await dialog.showOpenDialog(mainWindow, options) : await dialog.showOpenDialog(options);
+  const chosen = result.canceled ? undefined : result.filePaths[0];
+  return chosen !== undefined && path.isAbsolute(chosen) ? chosen : null;
+}
+
 function createMainWindow(): BrowserWindow {
   const window = new BrowserWindow({
     width: 1200,
@@ -149,7 +180,7 @@ async function selfCheckAndQuit(window: BrowserWindow, output: string): Promise<
     });
     pass = await writeSelfCheckReport(output, results);
   } catch (error) {
-    console.error('[self-check] failed', error);
+    log.error(`[self-check] failed: ${String(error)}`);
   }
   // app.exit skips before-quit, so stop the helper here.
   await stopHelper();
@@ -168,7 +199,7 @@ async function helperSmokeAndQuit(output: string): Promise<void> {
     });
     pass = await writeHelperSmokeReport(output, report);
   } catch (error) {
-    console.error('[helper-smoke] failed', error);
+    log.error(`[helper-smoke] failed: ${String(error)}`);
   }
   await stopHelper();
   await rm(workDir, { recursive: true, force: true }).catch(() => {});
@@ -201,9 +232,26 @@ if (!app.requestSingleInstanceLock()) {
       void helperSmokeAndQuit(testHook.output);
       return;
     }
-    helper = createHelper({ fake: false, cwd: app.getPath('userData') });
+    const userData = app.getPath('userData');
+    app.setAppLogsPath();
+    logger = createFileLogger({ directory: app.getPath('logs'), console: !app.isPackaged });
+    const fileLogger = logger;
+    log.info(`app ${app.getVersion()} starting (electron ${process.versions.electron}, ${process.platform}-${process.arch})`);
+    const service = new SettingsService({
+      keyStore: new KeyStore({ safeStorage, directory: userData, platform: process.platform, log: log.info }),
+      settingsStore: new SettingsStore({ directory: userData, log: log.info }),
+      helper: () => helper,
+      chooseFolder: chooseWorkspaceFolder,
+      documentsDir: app.getPath('documents'),
+      appVersion: app.getVersion(),
+      log: log.info,
+      onSecret: (secret) => fileLogger.addSecret(secret),
+    });
+    void service.init().catch((error: unknown) => log.error(`settings: could not load: ${describe(error)}`));
+    // Settings, including the key, reach the helper only in `configure` on stdin.
+    helper = createHelper({ fake: false, cwd: userData, configure: () => service.helperConfigureParams() });
     helper.start();
-    helper.ready().catch((error: unknown) => console.error('[helper] not available', error));
+    helper.ready().catch((error: unknown) => log.error(`[helper] not available: ${describe(error)}`));
     hardenSession(session.defaultSession, allowDevTools);
     protocol.handle(APP_SCHEME, createRendererProtocolHandler(rendererRoot));
     registerIpcHandlers(
@@ -211,8 +259,17 @@ if (!app.requestSingleInstanceLock()) {
       createIpcHandlers({
         getAppInfo,
         openExternal,
+        openLogs: async () => {
+          if (selfCheckOutput !== null) return false;
+          // openPath resolves with an error string, or '' on success.
+          const failure = await shell.openPath(fileLogger.directory);
+          if (failure !== '') log.warn('[ipc] the logs folder could not be opened');
+          return failure === '';
+        },
+        settings: service,
         trustedWebContentsIds,
-        onRejected: (channel, reason) => console.warn(`[ipc] rejected ${channel}: ${reason}`),
+        onRejected: (channel, reason) => log.warn(`[ipc] rejected ${channel}: ${reason}`),
+        onFailed: (channel, error) => log.error(`[ipc] ${channel} failed: ${describe(error)}`),
       }),
     );
     mainWindow = createMainWindow();

@@ -2,6 +2,18 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { IPC_CHANNELS, IpcValidationError, type IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi } from '../src/shared/renderer-api.ts';
+import { DEFAULT_MODEL } from '../src/shared/settings-contract.ts';
+
+const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+
+const VIEW = {
+  apiKey: { configured: true },
+  storage: { persistent: true, warning: null },
+  workspace: { path: 'C:\\ws', topicsDir: 'C:\\ws\\topics', defaultPath: 'C:\\Docs\\Adversarial Wiki' },
+  model: { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL },
+  firstRun: false,
+  appVersion: '0.1.0',
+};
 
 function recorder(reply: unknown) {
   const calls: Array<{ channel: IpcChannel; args: unknown[] }> = [];
@@ -15,10 +27,14 @@ function recorder(reply: unknown) {
 describe('window.wiki API', () => {
   it('is a minimal, deeply frozen object', () => {
     const api = createRendererApi(recorder(null).invoke);
-    assert.deepEqual(Object.keys(api), ['app', 'shell']);
-    assert.deepEqual(Object.keys(api.app), ['getInfo']);
+    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings']);
+    assert.deepEqual(Object.keys(api.app), ['getInfo', 'openLogs']);
     assert.deepEqual(Object.keys(api.shell), ['openExternal']);
-    assert.equal(Object.isFrozen(api) && Object.isFrozen(api.app) && Object.isFrozen(api.shell), true);
+    assert.deepEqual(Object.keys(api.settings), ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel']);
+    assert.equal(
+      Object.isFrozen(api) && Object.isFrozen(api.app) && Object.isFrozen(api.shell) && Object.isFrozen(api.settings),
+      true,
+    );
   });
 
   it('getInfo calls only its channel and validates the reply', async () => {
@@ -47,5 +63,66 @@ describe('window.wiki API', () => {
     assert.equal(r.calls.length, 0);
     assert.deepEqual(await api.shell.openExternal('https://example.com/x'), { opened: true });
     assert.deepEqual(r.calls, [{ channel: IPC_CHANNELS.shellOpenExternal, args: ['https://example.com/x'] }]);
+  });
+});
+
+describe('window.wiki.settings', () => {
+  it('drops any field the contract does not know, so a key can never reach the page', async () => {
+    const leaky = recorder({ ...VIEW, apiKey: { configured: true, key: KEY }, apiKeyValue: KEY });
+    const view = await createRendererApi(leaky.invoke).settings.get();
+    assert.equal(JSON.stringify(view).includes(KEY), false);
+    assert.deepEqual(Object.keys(view.apiKey), ['configured']);
+    assert.deepEqual(Object.keys(view).sort(), ['apiKey', 'appVersion', 'firstRun', 'model', 'storage', 'workspace']);
+    assert.equal(Object.isFrozen(view) && Object.isFrozen(view.apiKey), true);
+  });
+
+  it('rejects a malformed settings reply', async () => {
+    for (const reply of [null, {}, { ...VIEW, apiKey: { configured: 'yes' } }, { ...VIEW, firstRun: 1 }]) {
+      await assert.rejects(createRendererApi(recorder(reply).invoke).settings.get(), IpcValidationError);
+    }
+  });
+
+  it('setApiKey trims the key, checks it, and sends it only on its own channel', async () => {
+    const r = recorder(VIEW);
+    const api = createRendererApi(r.invoke);
+    for (const bad of ['', 'short', `${KEY} x`, 7 as unknown as string]) {
+      await assert.rejects(api.settings.setApiKey(bad), (error: Error) => {
+        assert.ok(error instanceof IpcValidationError);
+        assert.equal(error.message.includes(KEY), false);
+        return true;
+      });
+    }
+    assert.equal(r.calls.length, 0);
+    await api.settings.setApiKey(`  ${KEY}\n`);
+    assert.deepEqual(r.calls, [{ channel: IPC_CHANNELS.settingsSetApiKey, args: [KEY] }]);
+  });
+
+  it('the other settings calls use their channels and validate replies', async () => {
+    const r = recorder(VIEW);
+    const api = createRendererApi(r.invoke);
+    await api.settings.removeApiKey();
+    await api.settings.setModel('  claude-sonnet-4-5 ');
+    await api.settings.setModel('');
+    await api.settings.setModel(null);
+    await assert.rejects(api.settings.setModel('bad model'), IpcValidationError);
+    await assert.rejects(api.settings.chooseWorkspace('C:\\x' as never), IpcValidationError);
+    assert.deepEqual(r.calls, [
+      { channel: IPC_CHANNELS.settingsRemoveApiKey, args: [] },
+      { channel: IPC_CHANNELS.settingsSetModel, args: ['claude-sonnet-4-5'] },
+      { channel: IPC_CHANNELS.settingsSetModel, args: [null] },
+      { channel: IPC_CHANNELS.settingsSetModel, args: [null] },
+    ]);
+
+    const ws = recorder({ changed: true, settings: VIEW });
+    assert.equal((await createRendererApi(ws.invoke).settings.chooseWorkspace('browse')).changed, true);
+    assert.deepEqual(ws.calls, [{ channel: IPC_CHANNELS.settingsChooseWorkspace, args: ['browse'] }]);
+
+    const test = recorder({ outcome: 'invalid', message: 'Anthropic rejected this key (401).' });
+    assert.equal((await createRendererApi(test.invoke).settings.testApiKey()).outcome, 'invalid');
+    await assert.rejects(createRendererApi(recorder({ outcome: 'hacked', message: '' }).invoke).settings.testApiKey(), IpcValidationError);
+
+    const logs = recorder({ opened: true });
+    assert.deepEqual(await createRendererApi(logs.invoke).app.openLogs(), { opened: true });
+    assert.deepEqual(logs.calls, [{ channel: IPC_CHANNELS.appOpenLogs, args: [] }]);
   });
 });

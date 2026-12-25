@@ -6,6 +6,7 @@
  */
 import { app, type BrowserWindow, type Session } from 'electron';
 import { writeFile } from 'node:fs/promises';
+import { IPC_CONTRACT_VERSION } from '../shared/ipc-contract.ts';
 import { IPC_REJECTED_MESSAGE } from './ipc.ts';
 import { CONTENT_SECURITY_POLICY, RENDERER_ENTRY_URL } from './policy.ts';
 
@@ -69,19 +70,39 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
         top: Object.keys(window.wiki),
         app: Object.keys(window.wiki.app),
         shell: Object.keys(window.wiki.shell),
-        frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell),
+        settings: Object.keys(window.wiki.settings),
+        frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell)
+          && Object.isFrozen(window.wiki.settings),
         electron: typeof window.electron, ipcRenderer: typeof window.ipcRenderer
       })`,
     );
     const pass =
       JSON.stringify(shape) ===
-      JSON.stringify({ top: ['app', 'shell'], app: ['getInfo'], shell: ['openExternal'], frozen: true, electron: 'undefined', ipcRenderer: 'undefined' });
+      JSON.stringify({
+        top: ['app', 'shell', 'settings'],
+        app: ['getInfo', 'openLogs'],
+        shell: ['openExternal'],
+        settings: ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel'],
+        frozen: true,
+        electron: 'undefined',
+        ipcRenderer: 'undefined',
+      });
     record('only window.wiki API exposed', pass, shape);
   });
 
   await attempt('trusted IPC round trip', async () => {
     const info = await evaluate<Record<string, unknown>>(window, 'window.wiki.app.getInfo()');
-    record('trusted IPC round trip', info['name'] !== undefined && info['ipcContractVersion'] === 1, info);
+    record('trusted IPC round trip', info['name'] !== undefined && info['ipcContractVersion'] === IPC_CONTRACT_VERSION, info);
+  });
+
+  await attempt('settings reply says only whether a key is set', async () => {
+    const view = await evaluate<Record<string, unknown>>(window, 'window.wiki.settings.get()');
+    const apiKey = view['apiKey'] as Record<string, unknown> | undefined;
+    record(
+      'settings reply says only whether a key is set',
+      apiKey !== undefined && JSON.stringify(Object.keys(apiKey)) === '["configured"]' && typeof apiKey['configured'] === 'boolean',
+      { apiKeyFields: apiKey === undefined ? null : Object.keys(apiKey), model: view['model'] },
+    );
   });
 
   await attempt('IPC from an untrusted window rejected by main', async () => {
