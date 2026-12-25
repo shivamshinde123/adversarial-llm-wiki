@@ -32,10 +32,10 @@ and update this file in the same pull request.
 | 14 | Disable or limit creation of new windows | Pass | `setWindowOpenHandler` returns `{ action: 'deny' }` for every URL on every WebContents. A denied `http(s)` URL is passed to the confirmation step (item 15) and is never opened in an Electron window. | `src/main/harden.ts` | `test/harden.test.ts`; self-check "window.open denied and routed to confirmation" |
 | 15 | Do not use `shell.openExternal` with untrusted content | Pass | `shell.openExternal` is called from one place, after (a) a scheme filter that allows only `http:` and `https:` URLs with a host, no credentials, no whitespace, control characters or backslashes, and at most 2,048 characters; (b) a dialog that shows the exact URL and defaults to Cancel; (c) a second filter pass on the confirmed string. Only one dialog can be open at a time. `file:`, `javascript:`, `ms-*`, `search-ms:`, UNC and other handler URLs are refused before any prompt. | `src/shared/ipc-contract.ts` (`parseExternalUrl`), `src/main/external-links.ts`, `src/main/main.ts` | `test/ipc-contract.test.ts`, `test/external-links.test.ts`, `test/ipc-handlers.test.ts`; self-check "non-http external link refused" |
 | 16 | Use a current version of Electron | Pass | Electron 45.8.2, the current stable major on 2026-12-24 (supported lines: 45, 44, 43). See the upgrade plan below. | `package.json` | `test/packaging-config.test.ts` (pins major 45 and exact versions) |
-| 17 | Validate the `sender` of all IPC messages | Pass | Every handler first checks that the message came from the **main frame** of a window the shell created, whose `senderFrame.origin` is `app://wiki` and whose URL is on `app://wiki`. Otherwise it throws one generic `IPC request rejected` error. Every argument is then validated (exact count and type); a validation failure gets the same generic error. The preload also validates results before handing them to the page. | `src/main/ipc.ts`, `src/main/policy.ts` (`isTrustedIpcSender`), `src/shared/ipc-contract.ts` | `test/ipc-handlers.test.ts` (remote, `file:`, look-alike host, port, opaque origin, mismatched origin, sub-frame, unknown window and missing frame are all rejected); self-check "IPC from an untrusted window rejected by main" |
+| 17 | Validate the `sender` of all IPC messages | Pass | Every handler first checks that the message came from the **main frame** of a window the shell created, whose `senderFrame.origin` is `app://wiki` and whose URL is on `app://wiki`. Otherwise it throws one generic `IPC request rejected` error. Every argument is then validated (exact count, type and format); a validation failure gets the same generic error. A handler that fails for any other reason throws one generic `The request could not be completed` error: no stack trace, path, credential-store detail or upstream error text reaches the renderer, and the detail (error name and code only) goes to the main-process log. The preload also validates results and copies only the known fields before handing them to the page. | `src/main/ipc.ts`, `src/main/policy.ts` (`isTrustedIpcSender`), `src/shared/ipc-contract.ts`, `src/shared/settings-contract.ts` | `test/ipc-handlers.test.ts` (remote, `file:`, look-alike host, port, opaque origin, mismatched origin, sub-frame, unknown window and missing frame are all rejected on every channel; malformed arguments; failing handlers give only the generic error); `test/renderer-api.test.ts`; self-check "IPC from an untrusted window rejected by main" |
 | 18 | Avoid `file://`; prefer a custom protocol | Pass | The renderer is served from the privileged standard scheme `app://wiki` by `protocol.handle`. The handler allows only GET and HEAD, an allowlist of file types, and paths inside the renderer bundle (traversal and encoded separators refused). The `GrantFileProtocolExtraPrivileges` fuse is off. | `src/main/renderer-protocol.ts`, `src/main/policy.ts` (`resolveRendererAsset`), `electron-builder.json` | `test/policy.test.ts`, `test/csp.test.ts` |
 | 19 | Check which fuses you can change | Pass | Set by electron-builder at package time: `RunAsNode` off, `EnableCookieEncryption` on, `EnableNodeOptionsEnvironmentVariable` off, `EnableNodeCliInspectArguments` off, `EnableEmbeddedAsarIntegrityValidation` on, `OnlyLoadAppFromAsar` on, `LoadBrowserProcessSpecificV8Snapshot` off, `GrantFileProtocolExtraPrivileges` off. `scripts/verify-fuses.mjs` reads the fuse wire back from the packaged executable and fails CI on any mismatch. | `electron-builder.json`, `scripts/verify-fuses.mjs` | `test/packaging-config.test.ts`; CI step "Verify fuses in the packaged executable" |
-| 20 | Do not expose Electron APIs to untrusted web content | Pass | The preload exposes one frozen object, `window.wiki`, with two functions: `app.getInfo()` and `shell.openExternal(url)`. The page never receives `ipcRenderer`, channel names, events or any Electron object; the preload refuses channels outside the contract. | `src/preload/preload.ts`, `src/shared/renderer-api.ts` | `test/renderer-api.test.ts`; self-check "only window.wiki API exposed" |
+| 20 | Do not expose Electron APIs to untrusted web content | Pass | The preload exposes one deeply frozen object, `window.wiki`: `app.getInfo()`, `app.openLogs()`, `shell.openExternal(url)`, and `settings.get()`, `setApiKey(key)`, `removeApiKey()`, `testApiKey()`, `chooseWorkspace('default' \| 'browse')`, `setModel(model)`. The page never receives `ipcRenderer`, channel names, events or any Electron object; the preload refuses channels outside the contract. The page cannot pass a filesystem path: the workspace is either the default or a folder the owner picks in a main-process dialog, and the logs folder is fixed by the main process. | `src/preload/preload.ts`, `src/shared/renderer-api.ts` | `test/renderer-api.test.ts`; self-check "only window.wiki API exposed" |
 
 ## Other hardening
 
@@ -45,14 +45,14 @@ and update this file in the same pull request.
 - No runtime npm dependencies: everything the app runs is bundled by esbuild from this package.
 - No signing configuration and no certificates. Builds are unsigned, per-user and need no admin rights.
 - No auto-update and no publishing (`publish: null`).
-- The Anthropic API key is not stored by the app yet. Issue F stores it with `safeStorage` in the main
-  process; the renderer must never see it, and it reaches the helper only as described below.
+- The Anthropic API key is handled only by the main process; see [API key storage](#api-key-storage).
 
 ## Bundled Python helper
 
 The main process runs the Python core as a child process (`src/main/helper-process.ts`) and is its only
-client. The renderer cannot reach it: no IPC channel exposes it yet, and later channels must go through
-validated main-process handlers.
+client. The renderer cannot reach it directly: the settings channels call fixed helper methods
+(`configure`, `key.check`) from main-process code, and later channels must go through validated
+main-process handlers too.
 
 - **Runtime:** the official Windows embeddable CPython 3.12.10 x64 zip, checked against a pinned SHA-256
   (its MD5 matches python.org's release page), plus the locked dependencies, built by
@@ -84,6 +84,40 @@ validated main-process handlers.
   unsigned code, and Windows 11 Smart App Control can block unsigned apps outright. CI records the Defender
   scan, signatures and sizes of the packaged app on every run (`python-bundle-report.json` in the
   `desktop-self-check-*` artifact) and fails if Defender reports a threat.
+
+## API key storage
+
+The owner types the key into a password field in Settings (or the optional first-run step). Automation and
+tests never handle a real key; every test uses made-up keys and mocked or fake model calls.
+
+- **Direction:** the key goes from the password field to the main process once (`settings:set-api-key`,
+  checked against the same format the helper accepts), and the field is cleared at once. Nothing sends it
+  back: every settings reply carries only `apiKey: { configured: true | false }`, and the preload rebuilds
+  replies from the known fields, so an unexpected field cannot reach the page.
+- **At rest:** the main process encrypts the key with `safeStorage.encryptStringAsync` (after `ready`, and
+  only when `isAsyncEncryptionAvailable()` resolves true) and writes the opaque blob to
+  `<userData>/api-key.bin` with a temporary file and a rename. A blob that would contain the plaintext is
+  refused. `settings.json` holds only the workspace, topics folder and model. Removing the key deletes the
+  blob and sends `configure` with `api_key: null`. A blob the OS asks to re-encrypt is rewritten.
+- **Windows:** `safeStorage` uses DPAPI, which protects the blob from other Windows users and from copying
+  to another machine, but **not from other programs running as the same user**: any such program can ask
+  DPAPI to decrypt it. That is accepted for a personal-key desktop app.
+- **Linux `basic_text`:** when Electron reports the `basic_text` backend (no keyring; effectively
+  plaintext), or when async encryption is unavailable on any OS, nothing is written. Settings shows a
+  warning, and a key entered then is kept in memory for the current session only.
+- **To the helper:** only in a `configure` request on stdin, sent after every helper handshake (so a
+  restarted helper gets it again) and when the key changes. Never in argv, the environment or a file.
+- **Logs:** the main process never logs the key; log lines carry error names and codes, not messages. As a
+  second guard, the log file (`<logs>/main.log`, opened by "Open logs") redacts any key the app was given,
+  and the helper redacts it from its own output.
+- **Test key:** runs the helper's `key.check`, one `models.list` request with no retries and a 15 s limit,
+  which generates no tokens. 401, network, rate-limit and other failures map to fixed plain messages;
+  upstream error text is never shown.
+- **Tests:** `test/settings-leak.test.ts` drives every settings action through the IPC handlers with a real
+  helper child process (the stub helper) and a fake `safeStorage`, then scans every reply and error the
+  renderer would get, every file under `userData` (settings, blob, logs) in UTF-8, UTF-16, base64 and hex,
+  and the helper's argv and environment for the key. `test/key-store.test.ts` and
+  `test/settings-service.test.ts` cover storage, removal, `basic_text` and the test-key mapping.
 
 ## CI test switches
 
