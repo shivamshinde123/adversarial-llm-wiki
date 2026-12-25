@@ -2,9 +2,11 @@
  * Renderer entry. Runs sandboxed with no Node access; it reaches the main
  * process only through `window.wiki`.
  *
- * Screens: the first-run flow (workspace, then an optional key), a home
- * placeholder (the topic library arrives in a later issue) and Settings.
- * Every dynamic value is written with `textContent`, never as HTML.
+ * Screens: the first-run flow (workspace, then an optional key), the topic
+ * library (`library.ts`: sidebar, New topic dialog, Wiki tab) and Settings.
+ * Every dynamic value is written with `textContent`, never as HTML; wiki
+ * markdown reaches the page only as the sanitized fragment from
+ * `wiki-markdown.ts`.
  *
  * The API key is read from a password field, the field is cleared at once,
  * and the key is handed to the main process. Nothing sends it back: the
@@ -12,6 +14,8 @@
  */
 import { normalizeApiKey, normalizeModel, type KeyTestResult, type SettingsView } from '../shared/settings-contract.ts';
 import type { WikiApi } from '../shared/renderer-api.ts';
+import { Library, type LayoutStore } from './library.ts';
+import { createWikiRenderer, routeLinkClick } from './wiki-markdown.ts';
 
 declare global {
   interface Window {
@@ -31,7 +35,7 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 const ui = {
   status: element('status', HTMLParagraphElement),
   openSettings: element('open-settings', HTMLButtonElement),
-  home: element('home-view', HTMLElement),
+  home: element('home-view', HTMLDivElement),
   homeKeyNotice: element('home-key-notice', HTMLParagraphElement),
   firstRun: element('first-run-view', HTMLElement),
   firstRunWorkspace: element('first-run-workspace', HTMLDivElement),
@@ -74,11 +78,29 @@ type View = 'home' | 'first-run' | 'settings';
 
 let current: SettingsView | null = null;
 
+/** localStorage, or null where it is unavailable; it only remembers the wiki layout. */
+function layoutStore(): LayoutStore | null {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+const library = new Library({
+  document,
+  api: window.wiki,
+  renderer: createWikiRenderer(window),
+  storage: layoutStore(),
+});
+
 function show(view: View): void {
   ui.home.hidden = view !== 'home';
   ui.firstRun.hidden = view !== 'first-run';
   ui.settings.hidden = view !== 'settings';
   ui.openSettings.hidden = view !== 'home';
+  // The workspace may have changed, or the CLI may have added topics.
+  if (view === 'home') void library.reload();
 }
 
 function say(target: HTMLElement, text: string, tone: 'ok' | 'error' | 'info' = 'info'): void {
@@ -276,13 +298,20 @@ function wireSettings(): void {
 }
 
 async function start(): Promise<void> {
-  // External links never navigate the window: the main process confirms first.
+  // No link ever navigates the window. A wiki link opens its page in the
+  // app; an http(s) link goes to the main process, which asks first; any
+  // other link (javascript:, file:, data:, ...) does nothing.
   document.addEventListener('click', (event) => {
+    routeLinkClick(event, {
+      openPage: (side, page) => void library.openPage(side, page),
+      openExternal: (url) =>
+        void window.wiki.shell.openExternal(url).catch(() => say(ui.status, 'That link cannot be opened.', 'error')),
+    });
+  });
+  // Middle-click and other buttons would try to open a new window.
+  document.addEventListener('auxclick', (event) => {
     const target = event.target;
-    const link = target instanceof Element ? target.closest('a[href]') : null;
-    if (!(link instanceof HTMLAnchorElement)) return;
-    event.preventDefault();
-    void window.wiki.shell.openExternal(link.href).catch(() => say(ui.status, 'That link cannot be opened.', 'error'));
+    if (target instanceof Element && target.closest('a') !== null) event.preventDefault();
   });
 
   wireFirstRun();
