@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Adversarial Wiki is a CLI tool that takes two opposing sets of sources on any topic, compiles two separate wikis (one per perspective), and runs a structured debate between them when the user asks a question. The key output is not just two arguments — it is the hidden assumption each side is making that the other side is not explicitly challenging. Inspired by Karpathy's LLM Wiki pattern, extended with adversarial debate and assumption surfacing.
+Adversarial Wiki is a CLI tool (with a Windows desktop app over the same core, see [Desktop App](#desktop-app)) that takes two opposing sets of sources on any topic, compiles two separate wikis (one per perspective), and runs a structured debate between them when the user asks a question. The key output is not just two arguments — it is the hidden assumption each side is making that the other side is not explicitly challenging. Inspired by Karpathy's LLM Wiki pattern, extended with adversarial debate and assumption surfacing.
 
 ## CLI Interface
 
@@ -118,6 +118,41 @@ After the initial debate output, the system enters a loop:
 - `[[wiki-links]]` syntax is used throughout so the wiki folder opens in Obsidian as a navigable graph.
 - The debate output always has three parts: pro argument, con argument, hidden assumption layer. Never fewer.
 - `raw/` folder does not exist in auto mode. In manual mode, `raw/` is the source of truth and no `sources.json` is needed.
+
+## Desktop App
+
+`desktop/` is a Windows x64 Electron app over the same Python core. The renderer talks only to the preload's `window.wiki` API, the preload only to checked IPC handlers in the main process, and the main process is the only client of the Python helper (`adversarial-wiki serve --stdio`, `server.py`). See `docs/architecture.md` for the layers, `docs/sidecar-protocol.md` for the helper protocol and `desktop/SECURITY.md` for the security baseline.
+
+```bash
+uv run pytest                          # Python core, CLI and helper (all model/network calls mocked)
+cd desktop && npm ci && npm run check  # typecheck, node --test, build
+```
+
+### Desktop invariants
+
+The core invariants above hold for the app too. In particular:
+
+- **Index-first retrieval:** debates in the app go through `debate.py` (`start_debate`, `answer_round`), which reads `index.md` first and loads only the articles it names. Never send whole wikis to the model.
+- **Three-part debate output:** every debate has the pro argument, the con argument and the hidden-assumption layer, in `output.md` in the CLI's format plus `state.json`. The Debates tab shows all three.
+- **`[[wiki-links]]`:** the app reads and writes the same Obsidian-style links; the renderer resolves them the way `lint` does and opens them in the app.
+- **No `raw/` in auto mode:** the app creates `raw/pro` and `raw/con` only for manual topics and never saves fetched pages.
+- **Same files as the CLI:** the app reads and writes the CLI's `topics/` layout. CLI flags, console output and the on-disk format do not change for the app.
+
+### Helper protocol rules
+
+- stdout carries protocol messages only (NDJSON); logs go to stderr.
+- A new or changed method, parameter, event or error code is documented in `docs/sidecar-protocol.md` in the same change; `tests/test_server.py` fails when the document and server disagree. Incompatible changes bump the protocol version.
+- The API key reaches the helper only through `configure` on stdin and is redacted from everything it writes. The helper ignores `ANTHROPIC_API_KEY` and `.env`. Never put the key in argv, the environment, files other than the encrypted `api-key.bin`, logs or replies to the renderer.
+- The helper opens no network port and never reads a path the app supplies for source content (`sources.add` takes a name and text).
+- Fake mode (`--fake`) is for tests and the CI smoke test only.
+
+### Renderer and IPC rules
+
+- Wiki, debate and lint text is untrusted model output: render markdown only through `wiki-markdown.ts` (markdown-it with `html: false` plus DOMPurify), and everything else with `textContent`. Keep the strict CSP; no inline script, `eval` or remote content.
+- Every IPC channel checks the sender and validates every argument; errors reach the page only as fixed messages. A new channel or screen updates `desktop/SECURITY.md` in the same change.
+- Anthropic is the only provider; the model is configurable and defaults to `claude-opus-4-6`.
+- Tests never call the Anthropic API or the web: use mocks, the stub helper or the helper's fake mode.
+- Builds stay unsigned, per-user NSIS for Windows x64, with no auto-update and no publishing.
 
 ## graphify
 

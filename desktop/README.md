@@ -135,7 +135,7 @@ tab, on its side; issues about a folder, a missing file or `sources.json` have n
 
 The check runs when the tab is opened, when another topic is opened while the tab is shown, and on
 **Check again**. It makes no model or network call, so it works offline and with no API key set (the
-`.env.example` comment saying lint needs a key is wrong; that file is fixed separately). The sidebar dot
+command line's `lint` needs no key either, as `.env.example` says). The sidebar dot
 follows the latest result. Issue text quotes wiki content and is shown as plain text only; see
 [SECURITY.md](SECURITY.md#health).
 
