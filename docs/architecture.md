@@ -34,8 +34,8 @@ Both front ends write the same files in the same layout, so a topic made by one 
 
 ### Renderer
 
-The page the user sees (`desktop/src/renderer/`): the topic library, the Wiki, Sources and Compile, Debates
-and Health tabs, and Settings. It is served from inside the app's ASAR on the custom `app://wiki` scheme,
+The page the user sees (`desktop/src/renderer/`): the topic library, the Both sides, Wiki, Sources and
+Compile, Debates and Health tabs, and Settings. It is served from inside the app's ASAR on the custom `app://wiki` scheme,
 runs sandboxed with context isolation and no Node.js, and has a strict Content Security Policy (no remote
 content, no inline script, no `eval`, `connect-src 'none'`). It cannot read files, start processes or
 reach the network. Everything it does goes through `window.wiki`.
