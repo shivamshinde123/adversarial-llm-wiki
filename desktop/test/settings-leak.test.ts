@@ -22,6 +22,7 @@ import { createFileLogger } from '../src/main/logger.ts';
 import { SettingsService } from '../src/main/settings-service.ts';
 import { TopicsService } from '../src/main/topics-service.ts';
 import { CompileService } from '../src/main/compile-service.ts';
+import { DebateService } from '../src/main/debate-service.ts';
 import { SettingsStore } from '../src/main/settings-store.ts';
 import { containsSecret, FakeSafeStorage, type FakeSafeStorageOptions } from './fixtures/fake-safe-storage.ts';
 
@@ -107,6 +108,13 @@ function world(storage: FakeSafeStorageOptions = {}, platform: NodeJS.Platform =
       isOnline: () => true,
       sendEvent: () => {},
       chooseFiles: async () => null,
+      log: logger.info,
+    }),
+    debates: new DebateService({
+      helper: () => helper,
+      keyConfigured: async () => (await service.view()).apiKey.configured,
+      isOnline: () => true,
+      sendEvent: () => {},
       log: logger.info,
     }),
     trustedWebContentsIds: new Set([TRUSTED_ID]),

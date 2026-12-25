@@ -6,7 +6,7 @@
  * Two things only the preload can do are passed in as a bridge: resolving
  * the path of a file the user dropped (`webUtils.getPathForFile`, which
  * gives '' for a file built by script, so the page cannot name a path), and
- * listening for compile events from the main process.
+ * listening for compile and debate events from the main process.
  */
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import {

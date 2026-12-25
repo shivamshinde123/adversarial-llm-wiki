@@ -36,7 +36,15 @@ import {
   parseRemoveSourceArgs,
   parseStartCompileArgs,
 } from '../shared/compile-contract.ts';
+import {
+  parseAnswerDebateArgs,
+  parseGetDebateArgs,
+  parseListDebatesArgs,
+  parseStartDebateArgs,
+  parseStopDebateArgs,
+} from '../shared/debate-contract.ts';
 import type { CompileHandlers } from './compile-service.ts';
+import type { DebateHandlers } from './debate-service.ts';
 import { isTrustedIpcSender, type IpcSenderInfo } from './policy.ts';
 import type { TopicsHandlers } from './topics-service.ts';
 
@@ -86,6 +94,7 @@ export interface IpcDependencies {
   readonly settings: SettingsHandlers;
   readonly topics: TopicsHandlers;
   readonly compile: CompileHandlers;
+  readonly debates: DebateHandlers;
   /** WebContents IDs of windows the shell created for the bundled renderer. */
   readonly trustedWebContentsIds: ReadonlySet<number>;
   readonly onRejected?: (channel: IpcChannel, reason: string) => void;
@@ -222,6 +231,29 @@ export function createIpcHandlers(deps: IpcDependencies): ReadonlyMap<IpcChannel
       IPC_CHANNELS.compileCancel,
       guard(IPC_CHANNELS.compileCancel, (args) => deps.compile.cancel(parseCancelCompileArgs(args))),
     ],
+    [IPC_CHANNELS.debatesList, guard(IPC_CHANNELS.debatesList, (args) => deps.debates.list(parseListDebatesArgs(args)))],
+    [
+      IPC_CHANNELS.debatesGet,
+      guard(IPC_CHANNELS.debatesGet, (args) => {
+        const { topic, debateId } = parseGetDebateArgs(args);
+        return deps.debates.get(topic, debateId);
+      }),
+    ],
+    [
+      IPC_CHANNELS.debatesStart,
+      guard(IPC_CHANNELS.debatesStart, (args) => {
+        const { topic, question } = parseStartDebateArgs(args);
+        return deps.debates.start(topic, question);
+      }),
+    ],
+    [
+      IPC_CHANNELS.debatesAnswer,
+      guard(IPC_CHANNELS.debatesAnswer, (args) => {
+        const { topic, debateId, answer } = parseAnswerDebateArgs(args);
+        return deps.debates.answer(topic, debateId, answer);
+      }),
+    ],
+    [IPC_CHANNELS.debatesStop, guard(IPC_CHANNELS.debatesStop, (args) => deps.debates.stop(parseStopDebateArgs(args)))],
   ]);
 }
 

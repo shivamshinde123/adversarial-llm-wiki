@@ -10,9 +10,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { CompileEvent } from '../shared/compile-contract.ts';
+import type { DebateEvent } from '../shared/debate-contract.ts';
 import { IPC_CONTRACT_VERSION, IPC_EVENT_CHANNELS, type AppInfo } from '../shared/ipc-contract.ts';
 import { SOURCE_EXTENSIONS } from '../shared/topics-contract.ts';
 import { CompileService } from './compile-service.ts';
+import { DebateService } from './debate-service.ts';
 import { createExternalLinkOpener } from './external-links.ts';
 import { hardenSession, hardenWebContents } from './harden.ts';
 import { helperCommand, helperEnvironment, HelperProcess } from './helper-process.ts';
@@ -158,13 +160,21 @@ async function chooseSourceFiles(): Promise<readonly string[] | null> {
   return result.filePaths.filter((chosen) => path.isAbsolute(chosen));
 }
 
-/** Sends a compile step to the app window only: never to an untrusted or closed WebContents. */
-function sendCompileEvent(event: CompileEvent): void {
+/** Sends an event to the app window only: never to an untrusted or closed WebContents. */
+function sendToAppWindow(channel: string, event: unknown): void {
   const window = mainWindow;
   if (window === null || window.isDestroyed()) return;
   const contents = window.webContents;
   if (contents.isDestroyed() || !trustedWebContentsIds.has(contents.id)) return;
-  contents.send(IPC_EVENT_CHANNELS.compileEvent, event);
+  contents.send(channel, event);
+}
+
+function sendCompileEvent(event: CompileEvent): void {
+  sendToAppWindow(IPC_EVENT_CHANNELS.compileEvent, event);
+}
+
+function sendDebateEvent(event: DebateEvent): void {
+  sendToAppWindow(IPC_EVENT_CHANNELS.debateEvent, event);
 }
 
 function createMainWindow(): BrowserWindow {
@@ -301,6 +311,13 @@ if (!app.requestSingleInstanceLock()) {
           isOnline: () => net.isOnline(),
           sendEvent: sendCompileEvent,
           chooseFiles: chooseSourceFiles,
+          log: log.info,
+        }),
+        debates: new DebateService({
+          helper: () => helper,
+          keyConfigured: async () => (await service.view()).apiKey.configured,
+          isOnline: () => net.isOnline(),
+          sendEvent: sendDebateEvent,
           log: log.info,
         }),
         trustedWebContentsIds,

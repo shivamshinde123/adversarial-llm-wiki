@@ -21,6 +21,7 @@ import { COMPILE_MESSAGES, type CompileEvent, type CompileFailure, type CompileR
 import type { IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi, type WikiApi } from '../src/shared/renderer-api.ts';
 import { CompileService } from '../src/main/compile-service.ts';
+import type { DebateHandlers } from '../src/main/debate-service.ts';
 import { helperEnvironment, HelperProcess } from '../src/main/helper-process.ts';
 import { createIpcHandlers, type InvokeEventLike, type SettingsHandlers } from '../src/main/ipc.ts';
 import { TopicsService } from '../src/main/topics-service.ts';
@@ -73,6 +74,7 @@ async function harness(
       sendEvent: (event) => events.push(event),
       chooseFiles: async () => null,
     }),
+    debates: {} as DebateHandlers,
     trustedWebContentsIds: new Set([1]),
     onFailed: (_channel, error) => failures.push(error),
   });

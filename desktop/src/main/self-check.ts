@@ -74,22 +74,25 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
         topics: Object.keys(window.wiki.topics),
         sources: Object.keys(window.wiki.sources),
         compile: Object.keys(window.wiki.compile),
+        debates: Object.keys(window.wiki.debates),
         frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell)
           && Object.isFrozen(window.wiki.settings) && Object.isFrozen(window.wiki.topics)
-          && Object.isFrozen(window.wiki.sources) && Object.isFrozen(window.wiki.compile),
+          && Object.isFrozen(window.wiki.sources) && Object.isFrozen(window.wiki.compile)
+          && Object.isFrozen(window.wiki.debates),
         electron: typeof window.electron, ipcRenderer: typeof window.ipcRenderer
       })`,
     );
     const pass =
       JSON.stringify(shape) ===
       JSON.stringify({
-        top: ['app', 'shell', 'settings', 'topics', 'sources', 'compile'],
+        top: ['app', 'shell', 'settings', 'topics', 'sources', 'compile', 'debates'],
         app: ['getInfo', 'openLogs'],
         shell: ['openExternal'],
         settings: ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel'],
         topics: ['list', 'get', 'create', 'readPage', 'lint'],
         sources: ['add', 'choose', 'remove'],
         compile: ['start', 'cancel', 'onEvent'],
+        debates: ['list', 'get', 'start', 'answer', 'stop', 'onEvent'],
         frozen: true,
         electron: 'undefined',
         ipcRenderer: 'undefined',
