@@ -12,15 +12,137 @@
     <script src="renderer.js" defer></script>
   </head>
   <body>
-    <main class="shell" aria-labelledby="app-title">
+    <header class="topbar">
       <h1 id="app-title">Adversarial Wiki</h1>
-      <p class="lede">
-        Compile two opposing wikis on any topic, then debate them to surface the hidden assumption each side makes.
-      </p>
+      <button id="open-settings" type="button" hidden>Settings</button>
+    </header>
+
+    <main class="shell" aria-labelledby="app-title">
       <p class="status" id="status" role="status">Starting…</p>
-      <p>
-        <a id="project-link" href="https://github.com/shivamshinde123/adversarial-llm-wiki">Project on GitHub</a>
-      </p>
+
+      <section id="home-view" hidden aria-label="Home">
+        <p class="lede">
+          Compile two opposing wikis on any topic, then debate them to surface the hidden assumption each side makes.
+        </p>
+        <p class="notice" id="home-key-notice" hidden>
+          No API key is set, so compiling and debating are off. You can still browse your topics. Add a key in
+          Settings.
+        </p>
+        <p>
+          <a id="project-link" href="https://github.com/shivamshinde123/adversarial-llm-wiki">Project on GitHub</a>
+        </p>
+      </section>
+
+      <section id="first-run-view" hidden aria-labelledby="first-run-title">
+        <h2 id="first-run-title">Welcome</h2>
+
+        <div id="first-run-workspace">
+          <h3>1. Choose where your topics live</h3>
+          <p>
+            Topics are saved as ordinary folders and Markdown files, so you can back them up or open them in
+            Obsidian. You can also choose the <code>topics</code> folder of an existing command-line checkout; it
+            is opened as it is.
+          </p>
+          <p>Default folder: <code id="first-run-default-path"></code></p>
+          <div class="actions">
+            <button id="first-run-use-default" type="button" class="primary">Use the default folder</button>
+            <button id="first-run-browse" type="button">Choose another folder…</button>
+          </div>
+          <p class="message" id="first-run-workspace-message" role="status"></p>
+        </div>
+
+        <div id="first-run-key" hidden>
+          <h3>2. Add your Anthropic API key (optional)</h3>
+          <p>
+            Compiling and debating call Anthropic's API with your own key. You can skip this and add the key later
+            in Settings; browsing works without one.
+          </p>
+          <p class="warning" id="first-run-storage-warning" role="alert" hidden></p>
+          <form id="first-run-key-form" class="key-form" autocomplete="off" novalidate>
+            <label for="first-run-key-input">API key</label>
+            <input
+              id="first-run-key-input"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="off"
+              placeholder="sk-ant-…"
+            />
+            <div class="actions">
+              <button type="submit" class="primary">Save key</button>
+              <button id="first-run-skip" type="button">Skip for now</button>
+            </div>
+          </form>
+          <p class="message" id="first-run-key-message" role="status"></p>
+        </div>
+      </section>
+
+      <section id="settings-view" hidden aria-labelledby="settings-title">
+        <div class="section-head">
+          <h2 id="settings-title">Settings</h2>
+          <button id="settings-back" type="button">Back</button>
+        </div>
+
+        <fieldset>
+          <legend>Anthropic API key</legend>
+          <p id="key-state"></p>
+          <p class="warning" id="storage-warning" role="alert" hidden></p>
+          <form id="key-form" class="key-form" autocomplete="off" novalidate>
+            <label for="key-input" id="key-input-label">API key</label>
+            <input
+              id="key-input"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              autocapitalize="off"
+              placeholder="sk-ant-…"
+            />
+            <div class="actions">
+              <button id="key-save" type="submit" class="primary">Save key</button>
+              <button id="key-test" type="button">Test key</button>
+              <button id="key-remove" type="button" class="danger">Remove key</button>
+            </div>
+          </form>
+          <p class="message" id="key-message" role="status"></p>
+          <p class="hint">
+            The key is encrypted with your operating system's protection for your user account and is never shown
+            again. Other programs running as you may still be able to read it.
+          </p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Workspace folder</legend>
+          <p>Workspace: <code id="workspace-path"></code></p>
+          <p>Topics folder: <code id="topics-path"></code></p>
+          <div class="actions">
+            <button id="workspace-browse" type="button">Choose folder…</button>
+            <button id="workspace-default" type="button">Use the default folder</button>
+          </div>
+          <p class="message" id="workspace-message" role="status"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Model</legend>
+          <form id="model-form" novalidate>
+            <label for="model-input">Model id</label>
+            <input id="model-input" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" />
+            <div class="actions">
+              <button type="submit" class="primary">Save model</button>
+              <button id="model-default" type="button">Use the default</button>
+            </div>
+          </form>
+          <p class="message" id="model-message" role="status"></p>
+        </fieldset>
+
+        <fieldset>
+          <legend>About</legend>
+          <p>Version <span id="app-version"></span></p>
+          <div class="actions">
+            <button id="open-logs" type="button">Open logs</button>
+          </div>
+          <p class="message" id="logs-message" role="status"></p>
+        </fieldset>
+      </section>
     </main>
   </body>
 </html>
