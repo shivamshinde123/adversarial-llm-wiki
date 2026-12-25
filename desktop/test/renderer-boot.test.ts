@@ -1,0 +1,127 @@
+/**
+ * Boots the real renderer bundle (esbuild, as `scripts/build.mjs` builds it)
+ * in jsdom against the real index.html, with a fake `window.wiki` that
+ * serves the CLI-shaped fixture topics. Catches wiring mistakes the unit
+ * tests cannot: a missing element id, a module that throws at load, links
+ * that navigate.
+ */
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { JSDOM } from 'jsdom';
+import { IPC_CONTRACT_VERSION, IPC_CHANNELS, type IpcChannel } from '../src/shared/ipc-contract.ts';
+import { createRendererApi } from '../src/shared/renderer-api.ts';
+import { DEFAULT_MODEL } from '../src/shared/settings-contract.ts';
+
+const DESKTOP = fileURLToPath(new URL('..', import.meta.url));
+const TOPICS = path.join(DESKTOP, 'test', 'fixtures', 'cli-topics');
+const HTML = readFileSync(path.join(DESKTOP, 'src', 'renderer', 'index.html'), 'utf8');
+
+async function bundle(): Promise<string> {
+  const result = await build({
+    entryPoints: [path.join(DESKTOP, 'src', 'renderer', 'renderer.ts')],
+    bundle: true,
+    write: false,
+    platform: 'browser',
+    format: 'iife',
+    target: 'chrome140',
+    logLevel: 'silent',
+    absWorkingDir: DESKTOP,
+  });
+  return result.outputFiles[0]!.text;
+}
+
+const settle = async () => {
+  for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+};
+
+function fakeInvoke(external: string[]) {
+  const pages = (topic: string, side: string) =>
+    readdirSync(path.join(TOPICS, topic, 'wiki', side)).filter((f) => f.endsWith('.md')).sort();
+  return async (channel: IpcChannel, ...args: unknown[]): Promise<unknown> => {
+    switch (channel) {
+      case IPC_CHANNELS.appGetInfo:
+        return { name: 'Adversarial Wiki', version: '0.1.0', electronVersion: '45.8.2', platform: 'win32', arch: 'x64', packaged: true, ipcContractVersion: IPC_CONTRACT_VERSION };
+      case IPC_CHANNELS.settingsGet:
+        return {
+          apiKey: { configured: false },
+          storage: { persistent: true, warning: null },
+          workspace: { path: 'C:\\ws', topicsDir: 'C:\\ws\\topics', defaultPath: 'C:\\Docs\\Adversarial Wiki' },
+          model: { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL },
+          firstRun: false,
+          appVersion: '0.1.0',
+        };
+      case IPC_CHANNELS.topicsList:
+        return {
+          topics: ['remote-work'].map((name) => ({
+            name, mode: 'manual', compiled: { pro: true, con: true }, lastCompiled: '2026-04-08T12:00:00Z', debates: 1, busy: false,
+          })),
+        };
+      case IPC_CHANNELS.topicsGet:
+        return {
+          found: true,
+          topic: {
+            name: 'remote-work', mode: 'manual', compiled: { pro: true, con: true }, lastCompiled: '2026-04-08T12:00:00Z', debates: 1, busy: false,
+            sides: { pro: { compiled: true, pages: pages('remote-work', 'pro') }, con: { compiled: true, pages: pages('remote-work', 'con') } },
+          },
+        };
+      case IPC_CHANNELS.topicsReadPage: {
+        const [topic, side, page] = args as [string, string, string];
+        const content = readFileSync(path.join(TOPICS, topic, 'wiki', side, page), 'utf8');
+        // Every page also carries hostile markup, as a prompt-injected page would.
+        const hostile = '\n\n<script>window.__pwned=1</script> <img src=x onerror="window.__pwned=1"> [x](javascript:window.__pwned=1) [f](file:///C:/x) [w](https://example.org/w)\n';
+        return { found: true, page: { side, name: page, content: content + hostile, modified: '2026-04-08T12:00:00Z' } };
+      }
+      case IPC_CHANNELS.topicsLint:
+        return { found: true, passed: true, pro: { passed: true, issues: 0 }, con: { passed: true, issues: 0 } };
+      case IPC_CHANNELS.shellOpenExternal:
+        external.push(String(args[0]));
+        return { opened: false };
+      default:
+        throw new Error(`unexpected channel ${channel}`);
+    }
+  };
+}
+
+describe('renderer bundle boots in a page', () => {
+  it('shows the library, opens a topic, follows a wiki link and keeps hostile content inert', async () => {
+    const code = await bundle();
+    const dom = new JSDOM(HTML.replace(/<script src="renderer\.js" defer><\/script>/, ''), {
+      url: 'app://wiki/index.html',
+      runScripts: 'outside-only',
+    });
+    const win = dom.window as unknown as Record<string, unknown> & typeof dom.window;
+    const external: string[] = [];
+    Object.defineProperty(win, 'wiki', { value: createRendererApi(fakeInvoke(external)), writable: false });
+    const errors: unknown[] = [];
+    win.addEventListener('error', (event) => errors.push(event.error));
+    win.eval(code);
+    await settle();
+
+    const doc = win.document;
+    assert.deepEqual(errors, []);
+    assert.match(doc.getElementById('status')!.textContent ?? '', /^Version 0\.1\.0/);
+    assert.equal(doc.getElementById('home-view')!.hidden, false);
+    assert.equal(doc.getElementById('home-key-notice')!.hidden, false, 'no key: browsing still works');
+
+    const click = (element: Element | null) => {
+      assert.ok(element);
+      element.dispatchEvent(new win.MouseEvent('click', { bubbles: true, cancelable: true }));
+    };
+    click(doc.querySelector('.topic-item[data-topic="remote-work"]'));
+    await settle();
+    assert.match(doc.querySelector('#wiki-content-pro h1')?.textContent ?? '', /Pro Wiki Index/);
+    click(doc.querySelector('#wiki-content-con a[data-wiki-page="mentoring-gaps.md"]'));
+    await settle();
+    assert.equal(doc.querySelector('#wiki-content-con h1')?.textContent, 'Mentoring Gaps');
+
+    for (const anchor of doc.querySelectorAll('#wiki-panes a:not([data-wiki-page])')) click(anchor);
+    assert.deepEqual([...new Set(external)], ['https://example.org/w'], 'only the http(s) link reached main');
+    assert.equal(win.location.href, 'app://wiki/index.html');
+    assert.equal(win['__pwned'], undefined);
+    assert.equal(doc.querySelectorAll('#wiki-panes script, #wiki-panes img').length, 0);
+  });
+});

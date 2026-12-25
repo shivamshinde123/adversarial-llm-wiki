@@ -107,6 +107,30 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
     );
   });
 
+  await attempt('renderer script started', async () => {
+    // start() writes the version line after its first IPC round trip; a renderer
+    // that threw while loading (a missing element, a bundling error) never does.
+    let status = '';
+    for (let i = 0; i < 100 && !status.startsWith('Version'); i += 1) {
+      status = await evaluate<string>(window, `document.getElementById('status')?.textContent ?? ''`);
+      if (!status.startsWith('Version')) await delay(100);
+    }
+    record('renderer script started', status.startsWith('Version'), status);
+  });
+
+  await attempt('topic list answered through the helper', async () => {
+    const outcome = await evaluate<unknown>(
+      window,
+      `window.wiki.topics.list().then((r) => ({ topics: r.topics.length, fields: Object.keys(r) }), (e) => 'failed: ' + e.message)`,
+    );
+    const shape = outcome as { topics?: unknown; fields?: unknown };
+    record(
+      'topic list answered through the helper',
+      typeof shape.topics === 'number' && JSON.stringify(shape.fields) === '["topics"]',
+      outcome,
+    );
+  });
+
   await attempt('IPC from an untrusted window rejected by main', async () => {
     const untrusted = ctx.createUntrustedWindow();
     try {
