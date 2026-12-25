@@ -113,7 +113,11 @@ tinted halves, Side A (for) on the left and Side B (against) on the right. Each 
 stance, its claims in the order of its `index.md` (with the number of sources in auto topics), a card with
 the assumption that side makes without saying so and the argument sentence that relies on it, and how many
 sources the side was built from and when. **Give A more room** or **Give B more room** widens one half;
-**Show both evenly** puts them back. A claim or a `[[wiki-link]]` opens the full claim in place, and **Back**
+**Show both evenly** puts them back. **Hide sources** on a half hides that side's claims and card and leaves
+its header, stance and source count; **Show sources** brings them back. Each side has its own toggle, and a
+topic always opens with both showing. With both hidden, the view is the question, the two side headers and
+the answer box. While you scroll, each side's header stays at the top of the window and the questions and
+answer box stay at the bottom. A claim or a `[[wiki-link]]` opens the full claim in place, and **Back**
 returns. Below the halves are the debate's questions and one box: while the latest debate can take another
 round, what you type is saved as your answer for that round and both sides come back with sharper
 questions; otherwise it starts a new debate with what you typed as the question. It is not a free-form chat,
