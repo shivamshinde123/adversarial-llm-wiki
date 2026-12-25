@@ -211,9 +211,11 @@ try {
           -not (Test-Path -LiteralPath $app.uninstallExe)
       } 'uninstall to complete'
       Wait-Until { @(Get-AppProcesses $app.installDir).Count -eq 0 } 'uninstaller processes to exit'
-      $remaining = if (Test-Path -LiteralPath $app.installDir) {
-        @(Get-ChildItem -LiteralPath $app.installDir -Recurse -File -Force | ForEach-Object FullName)
-      } else { @() }
+      # @() outside the if: an if statement unrolls an empty array to $null, and
+      # StrictMode then rejects $null.Count.
+      $remaining = @(if (Test-Path -LiteralPath $app.installDir) {
+        Get-ChildItem -LiteralPath $app.installDir -Recurse -File -Force | ForEach-Object FullName
+      })
       $result.uninstall = [ordered]@{
         executableRemoved     = -not (Test-Path -LiteralPath $app.exe)
         uninstallEntryGone    = @(Get-UserUninstallEntries).Count -eq 0
