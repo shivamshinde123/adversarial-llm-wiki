@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Adversarial Wiki: two opposing wikis, one honest map of the disagreement</title>
+  <meta name="description" content="A free Windows desktop app and command line that builds a wiki for each side of a decision, makes them debate your question, and shows the hidden assumption each side never questions.">
+  <meta name="color-scheme" content="light">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="wordmark" href="./" aria-label="Adversarial Wiki, home">
+        <span class="mark" aria-hidden="true"></span>Adversarial Wiki
+      </a>
+      <nav aria-label="Sections">
+        <ul class="nav">
+          <li><a href="#what">What it does</a></li>
+          <li><a href="#how">How it works</a></li>
+          <li><a href="#download">Download</a></li>
+          <li><a href="#key">API key</a></li>
+          <li><a href="https://github.com/shivamshinde123/adversarial-llm-wiki">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap narrow">
+        <p class="eyebrow">Windows desktop app and command line · free, MIT licensed</p>
+        <h1 id="hero-title" class="display">Two wikis argue.<br>You see what each side takes for granted.</h1>
+        <p class="lede">Name a decision. Adversarial Wiki builds one wiki for each side, from your own files or from the
+          web, makes them answer your question, and shows the hidden assumption each side never questions.
+          It never picks a winner.</p>
+        <div class="actions">
+          <a class="btn btn-primary" href="https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/adversarial-wiki-win-x64-unsigned-setup.exe">Download for Windows <span class="tag">unsigned</span></a>
+          <a class="btn btn-secondary" href="https://github.com/shivamshinde123/adversarial-llm-wiki">View on GitHub</a>
+        </div>
+        <p class="fine">Latest <code>master</code> build · Windows 10 or 11, x64 · per-user install, no administrator rights ·
+          <a href="#download">check the download first</a></p>
+      </div>
+
+      <!-- screenshot:start -->
+      <figure class="product wrap">
+        <div class="product-frame">
+          <img src="assets/adversarial-wiki-split-screen.png" width="1920" height="2216"
+            alt="The app's Both sides view: a question as a large heading, Side A's claims on a cool gray half, Side B's claims on a warm tan half, a hidden-assumption card on each side, and below them three questions and a pill-shaped answer box. Example data.">
+        </div>
+        <figcaption>The <strong>Both sides</strong> view of the current build, rendered by CI from the app itself
+          with generic example data. <a href="assets/adversarial-wiki-split-screen.png">Full-size image</a></figcaption>
+      </figure>
+      <!-- screenshot:end -->
+    </section>
+
+    <section id="what" class="section" aria-labelledby="what-title">
+      <div class="wrap">
+        <p class="eyebrow">What it does</p>
+        <h2 id="what-title" class="display-2">A structured map of a disagreement, not a verdict.</h2>
+        <div class="halves" role="list">
+          <div class="half half-a" role="listitem">
+            <p class="half-label">Side A</p>
+            <p class="half-claim">Builds the strongest case <em>for</em>.</p>
+            <p>Its own wiki: one page per idea, linked like an Obsidian vault, each written from the sources on its side.</p>
+          </div>
+          <div class="half half-b" role="listitem">
+            <p class="half-label">Side B</p>
+            <p class="half-claim">Builds the strongest case <em>against</em>.</p>
+            <p>A second wiki from the opposing sources, built the same way and kept completely separate.</p>
+          </div>
+        </div>
+        <ul class="cards three">
+          <li class="card">
+            <h3>Two opposing wikis</h3>
+            <p>Drop in your own notes, articles and links, or let it search the web for each side.</p>
+          </li>
+          <li class="card">
+            <h3>A debate on your question</h3>
+            <p>Each side answers from its own wiki and cites the pages it relies on.</p>
+          </li>
+          <li class="card">
+            <h3>Hidden assumptions</h3>
+            <p>A third step names what each side assumes and the other never challenges, then asks you three questions.
+              Answer them and both sides come back with sharper ones.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="how" class="section section-surface" aria-labelledby="how-title">
+      <div class="wrap">
+        <p class="eyebrow">How it works</p>
+        <h2 id="how-title" class="display-2">Build, debate, check. In plain language.</h2>
+        <ol class="cards three steps">
+          <li class="card card-canvas">
+            <p class="step-n" aria-hidden="true">1</p>
+            <h3>Build</h3>
+            <p>Each side reads its sources (or searches the web), picks out the main ideas and writes a short page for
+              each, plus an index. A side is replaced only when its build fully succeeds, so a failed build never
+              breaks the last good one.</p>
+          </li>
+          <li class="card card-canvas">
+            <p class="step-n" aria-hidden="true">2</p>
+            <h3>Debate</h3>
+            <p>Ask a question. Each side reads its index, opens only the pages that matter and argues its case. Then the
+              hidden assumptions and your questions appear. Every debate is saved and can be picked up later.</p>
+          </li>
+          <li class="card card-canvas">
+            <p class="step-n" aria-hidden="true">3</p>
+            <h3>Check for issues</h3>
+            <p>An offline check, no key needed, finds missing pages, broken links between pages and other problems in
+              either wiki.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="download" class="section" aria-labelledby="download-title">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Download</p>
+          <h2 id="download-title" class="display-2">Get the latest build.</h2>
+          <p>The download is always the newest <code>master</code> build that passed every check. CI builds and
+            smoke-tests the installer, then publishes it unchanged to the rolling
+            <a href="https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest">latest-build release</a>,
+            which names the commit and its SHA-256.</p>
+          <div class="actions left">
+            <a class="btn btn-primary" href="https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/adversarial-wiki-win-x64-unsigned-setup.exe">Download installer <span class="tag">unsigned</span></a>
+            <a class="btn btn-secondary" href="https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/SHA256SUMS">SHA256SUMS</a>
+          </div>
+          <p class="fine">Windows 10 or 11, x64. No macOS or Linux build. The app does not update itself: download
+            again to update.</p>
+        </div>
+        <div class="card">
+          <h3>The installer is not code-signed</h3>
+          <ol class="plain-steps">
+            <li>Check the file before you run it. In PowerShell, in your download folder:
+              <pre><code>Get-FileHash -Algorithm SHA256 .\adversarial-wiki-win-x64-unsigned-setup.exe</code></pre>
+              The hash must match the release page and <code>SHA256SUMS</code>. If it does not, delete the file.</li>
+            <li>Your browser may say the file is not commonly downloaded: choose <strong>Keep</strong>.</li>
+            <li>SmartScreen shows "Windows protected your PC": choose <strong>More info</strong>, then
+              <strong>Run anyway</strong>, only after the hash check.</li>
+            <li>It installs for your user only, under <code>%LOCALAPPDATA%\Programs</code>, and adds
+              <strong>Adversarial Wiki</strong> to the Start menu.</li>
+          </ol>
+          <p class="fine">Windows 11 Smart App Control, when it is on, can block unsigned apps with no way to run
+            them anyway.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="key" class="section section-surface" aria-labelledby="key-title">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Setup</p>
+          <h2 id="key-title" class="display-2">Bring your own OpenRouter key.</h2>
+          <p>Every model call goes to <a href="https://openrouter.ai">OpenRouter</a>, billed to your account.
+            Browsing wikis, reading past debates and checking for issues work without a key; building and debating
+            need one.</p>
+        </div>
+        <ol class="cards key-steps">
+          <li class="card card-canvas">
+            <h3>Create a key</h3>
+            <p>At <a href="https://openrouter.ai/keys">openrouter.ai/keys</a>. It starts with <code>sk-or-v1-</code>.
+              Give it a credit limit there if you want a hard cap on spending.</p>
+          </li>
+          <li class="card card-canvas">
+            <h3>Enter it in Settings</h3>
+            <p>Paste it on first run or later in <strong>Settings</strong>. It is stored encrypted with Windows
+              DPAPI, is never shown again, and is never written to logs.</p>
+          </li>
+          <li class="card card-canvas">
+            <h3>Test key</h3>
+            <p><strong>Test key</strong> makes one request that describes the key and generates no tokens. The default
+              model is <code>anthropic/claude-opus-4.6</code>; any OpenRouter model id works.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="cli" class="section" aria-labelledby="cli-title">
+      <div class="wrap split">
+        <div>
+          <p class="eyebrow">Command line</p>
+          <h2 id="cli-title" class="display-2">Prefer a terminal?</h2>
+          <p>The same core runs as a Python command-line tool on any system with Python 3.11 or newer. It reads its
+            key from <code>OPENROUTER_API_KEY</code>, and it reads and writes the same topic folders as the app,
+            so a topic built in one opens in the other.</p>
+        </div>
+        <pre class="code"><code>git clone https://github.com/shivamshinde123/adversarial-llm-wiki.git
+cd adversarial-llm-wiki
+pip install -e .
+
+adversarial-wiki compile --topic "remote-work" --auto
+adversarial-wiki debate --topic "remote-work" \
+  --question "Should our team go fully remote?"
+adversarial-wiki lint --topic "remote-work"</code></pre>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-row">
+      <p><strong>Adversarial Wiki</strong> is open source under the
+        <a href="https://github.com/shivamshinde123/adversarial-llm-wiki/blob/master/LICENSE">MIT license</a>.
+        <a href="https://github.com/shivamshinde123/adversarial-llm-wiki">Source, issues and README on GitHub</a>.</p>
+      <p class="fine">Visual style adapted from the
+        <a href="https://styles.refero.design/style/031056ff-7af1-46db-8daa-115f731c5d26">ElevenLabs design system on Refero Styles</a>:
+        colour, type and shape tokens only; no fonts, images or other assets copied, and no affiliation with
+        ElevenLabs. This page loads nothing from other sites and sets no cookies.</p>
+    </div>
+  </footer>
+</body>
+</html>
