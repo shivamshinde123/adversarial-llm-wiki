@@ -15,7 +15,7 @@
  * `app://wiki`, or the split view does not render.
  */
 import { app, BrowserWindow, ipcMain, protocol, session } from 'electron';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { hardenSession, hardenWebContents } from '../../src/main/harden.ts';
 import { APP_SCHEME, RENDERER_ENTRY_URL, secureWebPreferences } from '../../src/main/policy.ts';
@@ -32,7 +32,7 @@ function option(name: string, fallback: string): string {
 }
 
 const desktopRoot = option('desktop-root', path.resolve(__dirname, '..'));
-const out = path.resolve(option('out', path.join(desktopRoot, 'screenshot.png')));
+const out = path.resolve(option('out', path.join(desktopRoot, 'screenshot', 'adversarial-wiki-split-screen.png')));
 const width = Number(option('width', '1280'));
 const height = Number(option('height', '800'));
 const maxHeight = Number(option('max-height', '2000'));
@@ -235,6 +235,7 @@ async function run(): Promise<void> {
   const shot = (await cdp.sendCommand('Page.captureScreenshot', { format: 'png', fromSurface: true })) as { data: string };
   const png = Buffer.from(shot.data, 'base64');
   if (png.length < 10000) problems.push(`the captured image is only ${png.length} bytes`);
+  mkdirSync(path.dirname(out), { recursive: true });
   writeFileSync(out, png);
   console.log(`Wrote ${out} (${width}x${finalHeight} CSS pixels at ${scale}x, ${png.length} bytes)`);
 }

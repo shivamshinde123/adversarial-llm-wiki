@@ -56,6 +56,19 @@ describe('Windows installer workflow', () => {
     assert.ok(workflow.includes('steps.upload.outputs.artifact-digest'));
   });
 
+  it('captures the split-screen screenshot after the smoke test and uploads it as its own artifact', async () => {
+    const workflow = await read(WORKFLOW);
+    const smoke = workflow.indexOf('./scripts/windows-installer-smoke.ps1');
+    const install = workflow.indexOf('npx --no install-electron');
+    const capture = workflow.indexOf('node scripts/capture-screenshot.mjs --out=screenshot/adversarial-wiki-split-screen.png');
+    assert.ok(smoke > 0 && install > smoke && capture > install, 'Electron install and capture follow the smoke test');
+    assert.match(workflow, /"screenshot=split-screen-screenshot-\$short"/);
+    const upload = workflow.slice(workflow.indexOf('- name: Upload screenshot artifact'), workflow.indexOf('- name: Record artifact'));
+    assert.match(upload, /name: \$\{\{ steps\.artifact\.outputs\.screenshot \}\}/);
+    assert.match(upload, /path: desktop\/screenshot\/adversarial-wiki-split-screen\.png/);
+    assert.match(upload, /if-no-files-found: error/);
+  });
+
   it('turns the CI test switches on only inside the smoke test, never for the whole job', async () => {
     const workflow = await read(WORKFLOW);
     assert.doesNotMatch(workflow, /ADVERSARIAL_WIKI_CI_TEST_HOOKS/);
