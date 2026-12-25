@@ -22,6 +22,145 @@ The output is never a winner declaration. It is a structured map of the disagree
 
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/shivamshinde123/adversarial-llm-wiki)
 
+- [Architecture](docs/architecture.md): the core, the command line and the desktop app, and how they fit together
+- [Helper protocol](docs/sidecar-protocol.md): how the desktop app talks to the Python core
+- [Desktop app](desktop/README.md) and its [security baseline](desktop/SECURITY.md)
+
+---
+
+## Desktop app (Windows)
+
+The same tool is also a Windows desktop app: browse both wikis side by side, add sources, compile, debate
+and check wiki health without a terminal. It ships its own Python, so nothing else needs to be installed. It
+reads and writes the same `topics/` folders as the command line. How it is built is in
+[`docs/architecture.md`](docs/architecture.md); the screens are described in
+[`desktop/README.md`](desktop/README.md).
+
+Version 1 runs on **Windows 10 or 11, x64**, installs for the current user only and needs no administrator
+rights. The installer is **not code-signed**, and the app does not update itself.
+
+### Get the installer
+
+No GitHub Release has been published yet. Each push to `master` builds the installer in CI:
+
+1. Sign in to GitHub and open **Actions → Windows installer**. Pick the latest successful run on
+   `master`.
+2. Under **Artifacts**, download `adversarial-wiki-<version>-<commit>-win-x64-unsigned` (artifacts are
+   kept for 14 days) and unzip it. It holds the installer `adversarial-wiki-<version>-win-x64-setup.exe`,
+   `SHA256SUMS` and `build-info.json` (the commit and tool versions it was built from).
+3. Check that the installer is the one CI built. In PowerShell, in the unzipped folder:
+
+   ```powershell
+   Get-FileHash -Algorithm SHA256 .\adversarial-wiki-*-win-x64-setup.exe
+   Get-Content .\SHA256SUMS
+   ```
+
+   The two hashes must match, and they also match the SHA-256 in the run's job summary. If they differ,
+   delete the file and do not run it.
+
+If a Release is published later, it will carry the same three files; check it the same way.
+
+### Install
+
+Run the setup file. Because it is unsigned, Windows warns you before it runs:
+
+- **Browser:** "not commonly downloaded" or similar. Choose **Keep**.
+- **SmartScreen:** "Windows protected your PC". Choose **More info**, then **Run anyway**. Only do this
+  after the hash check above.
+- **Microsoft Defender** may flag files in the bundled Python runtime, since most of its third-party files
+  are unsigned. CI scans every build with Defender and fails if it reports a threat, but that does not
+  make a local warning wrong; decide for yourself.
+- **Smart App Control** (Windows 11), when it is on, can block unsigned apps with no option to run them
+  anyway. The app cannot be used on such a machine unless you turn Smart App Control off, which is your
+  own security decision.
+
+The installer runs without questions, installs under `%LOCALAPPDATA%\Programs` and adds **Adversarial
+Wiki** to the Start menu. It does not start the app; open it from the Start menu.
+
+### First run
+
+1. **Workspace:** choose where topics live. The default is `Documents\Adversarial Wiki`, with a `topics`
+   folder inside. You can pick another folder; if you pick a folder named `topics`, such as the `topics`
+   folder of a command-line checkout, the app uses it as it is.
+2. **API key:** paste your Anthropic API key, or skip. Browsing, reading past debates and health checks
+   work without a key; compiling and debating need one. You can add, replace, test or remove the key later
+   in **Settings**, which also sets the model (default `claude-opus-4-6`; only Anthropic models).
+3. Create a topic with **+ New topic**, add sources (manual) or stances (auto) in **Sources and Compile**,
+   compile, then ask a question in **Debates**.
+
+### Where your data is
+
+| What | Where |
+|---|---|
+| Topics: sources, wikis, debates | The workspace's `topics` folder, by default `Documents\Adversarial Wiki\topics` |
+| Settings (workspace, model) | `%APPDATA%\Adversarial Wiki\settings.json` |
+| API key, encrypted | `%APPDATA%\Adversarial Wiki\api-key.bin` |
+| Log | `%APPDATA%\Adversarial Wiki\logs\main.log` (**Settings → Open logs**) |
+
+To uninstall, find **Adversarial Wiki** under Windows **Settings → Apps** (Installed apps, or Apps &
+features on Windows 10) and choose **Uninstall**. That
+removes the program only: your workspace and the `%APPDATA%\Adversarial Wiki` folder stay. Remove the key
+in the app first, or delete that folder afterwards, if you want the encrypted key gone as well.
+
+### API key handling
+
+- You enter the key yourself in the app. The app never reads `ANTHROPIC_API_KEY` or `.env`; those are for
+  the command line.
+- The key is encrypted with Windows DPAPI (through Electron `safeStorage`) and stored in `api-key.bin`.
+  The page you see never gets it back; it is passed to the bundled Python process only on its standard
+  input, never on the command line, in the environment or in logs.
+- **Test key** in Settings makes one request that lists models and generates no tokens.
+- Model calls are billed to your Anthropic account as with the command line. Each compile and each
+  debate round makes several calls; the default model is one of the more expensive ones.
+- DPAPI stops other Windows users and other machines from decrypting the key. It does **not** stop other
+  programs running as your own Windows user, which can ask DPAPI to decrypt it.
+
+### Offline
+
+The app needs no network to open, browse wikis, read past debates, run health checks, or add and remove
+manual sources. **Compile** and **Ask** are turned off, with the reason shown, while Windows reports no
+network connection or no key is set. Links in wikis open in your browser only after you confirm the exact
+address.
+
+### Using the app and the command line together
+
+They share the file format, so topics made by either open in the other with no migration. Point the CLI
+at the app's topics folder: the `topics` folder inside the workspace that **Settings** shows, or the
+workspace itself if you picked a folder named `topics`. With the default workspace:
+
+```powershell
+adversarial-wiki lint --topic "remote-work" --topics-dir "$env:USERPROFILE\Documents\Adversarial Wiki\topics"
+```
+
+or set `ADVERSARIAL_WIKI_TOPICS_DIR` to that folder. If Windows keeps your Documents folder in OneDrive, use
+that path instead. Only one compile of a topic can run at a time: while either one holds the topic's
+`.compile.lock`, a compile of the same topic started in the other fails at once with a "topic busy"
+message. The CLI keeps its own key in `.env`; the app keeps its own in Settings.
+
+### Known limits
+
+- **Windows x64 only** in version 1. There is no macOS or Linux build; on other systems the app runs only
+  from source, for development (see [`desktop/README.md`](desktop/README.md)).
+- **Unsigned:** expect the warnings above on every new version; there is no auto-update, so install new
+  versions yourself.
+- **Source truncation:** the compiler sends the model only the first 12,000 characters of a side's
+  combined sources, in the app and the CLI alike. Sources past that point are ignored; the Sources and
+  Compile tab says when a side is over the limit. Several short, focused sources work better than one long
+  one.
+- **Web search is fragile:** auto mode searches with DuckDuckGo through the unofficial `ddgs` library,
+  without an API key. It is rate limited and can break when the site changes. A failed query is skipped
+  with a warning. A side whose search finds nothing, or none of whose pages can be fetched, is not rebuilt
+  and keeps its previous wiki; when neither side compiles, the compile fails with a message saying so. Wait
+  and retry, or use a manual topic.
+- **Untrusted content:** wikis and debates are model output written from web pages, and a page can
+  contain instructions aimed at the model (prompt injection). The app renders that text so it cannot run
+  code, load anything or open links without your confirmation, but nothing stops injected text from
+  changing what a wiki or debate says. Treat it as claims to check, not facts.
+- **API key at rest:** protected by DPAPI for your Windows user only, as described above.
+- Debate arguments appear when each model call finishes; they are not streamed word by word.
+
+---
+
 ## Installation
 
 **Requirements:** Python 3.11+
@@ -412,6 +551,8 @@ The debate engine never loads all wiki files at once — it always reads `index.
 ```bash
 pytest
 ```
+
+The tests mock every model and network call, so they need no API key and cost nothing.
 
 To run a single stage:
 
