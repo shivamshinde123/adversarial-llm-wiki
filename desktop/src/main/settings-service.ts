@@ -13,6 +13,7 @@
 import { mkdir } from 'node:fs/promises';
 import {
   DEFAULT_MODEL,
+  isAnthropicKey,
   type KeyTestResult,
   type SettingsView,
   type WorkspaceChoice,
@@ -58,10 +59,10 @@ export interface SettingsServiceOptions {
 
 /** Plain messages for the Test key button. Upstream error text is never shown. */
 export const KEY_TEST_MESSAGES: Readonly<Record<KeyTestResult['outcome'], string>> = Object.freeze({
-  valid: 'The key works: Anthropic accepted it.',
-  invalid: 'Anthropic rejected this key (401). Check that you pasted the whole key, or create a new key in the Anthropic Console.',
-  network: 'Could not reach Anthropic. Check your internet connection, then try again.',
-  rate_limited: "Anthropic's rate limit was reached. Wait a minute, then try again.",
+  valid: 'The key works: OpenRouter accepted it.',
+  invalid: 'OpenRouter rejected this key. Check that you pasted the whole key, or create a new key at openrouter.ai/keys.',
+  network: 'Could not reach OpenRouter. Check your internet connection, then try again.',
+  rate_limited: "OpenRouter's rate limit was reached. Wait a minute, then try again.",
   missing: 'No API key is set. Enter your key first.',
   unavailable: 'The background helper is not running, so the key could not be checked. Restart the app; if this keeps happening, open the logs.',
   error: 'The key could not be checked. Open the logs for details.',
@@ -99,6 +100,8 @@ export class SettingsService {
   readonly #mkdir: (dir: string) => Promise<unknown>;
   #settings: StoredSettings = EMPTY_SETTINGS;
   #apiKey: string | null = null;
+  /** A saved Anthropic-era key was found and deleted at start-up. */
+  #anthropicKeyRemoved = false;
   #storage: KeyStorageStatus = { persistent: false, warning: null };
   #initialized: Promise<void> | null = null;
   /** Serializes changes, so two quick clicks cannot interleave. */
@@ -115,7 +118,20 @@ export class SettingsService {
     this.#initialized ??= (async () => {
       this.#settings = await this.#options.settingsStore.load();
       this.#storage = await this.#options.keyStore.status();
-      const key = await this.#options.keyStore.load();
+      let key = await this.#options.keyStore.load();
+      if (key !== null && isAnthropicKey(key)) {
+        // Saved before the switch to OpenRouter. It cannot work there and is
+        // never sent: delete it, and let Settings ask for an OpenRouter key.
+        this.#options.onSecret?.(key);
+        key = null;
+        this.#anthropicKeyRemoved = true;
+        try {
+          await this.#options.keyStore.remove();
+          this.#log('settings: removed a saved Anthropic key; OpenRouter needs a new key');
+        } catch (error) {
+          this.#log(`settings: could not delete a saved Anthropic key: ${describe(error)}`);
+        }
+      }
       if (key !== null) this.#rememberKey(key);
       this.#log(
         `settings: loaded (workspace set=${this.#settings.workspaceDir !== null}, key set=${key !== null}, ` +
@@ -140,6 +156,8 @@ export class SettingsService {
     return this.#serialize(async () => {
       // Before anything can fail, so the log redactor already knows the key.
       this.#options.onSecret?.(key);
+      // The IPC contract already refuses these; never store or send one.
+      if (isAnthropicKey(key)) throw new Error('Anthropic keys are not accepted');
       let saved = false;
       if (this.#storage.persistent) {
         try {
@@ -150,6 +168,7 @@ export class SettingsService {
         }
       }
       this.#rememberKey(key);
+      this.#anthropicKeyRemoved = false;
       this.#log(`settings: API key set (saved encrypted=${saved})`);
       await this.#configureHelper({ api_key: key });
       return this.#view();
@@ -160,6 +179,7 @@ export class SettingsService {
     return this.#serialize(async () => {
       await this.#options.keyStore.remove();
       this.#apiKey = null;
+      this.#anthropicKeyRemoved = false;
       this.#log('settings: API key removed');
       await this.#configureHelper({ api_key: null });
       return this.#view();
@@ -269,7 +289,7 @@ export class SettingsService {
   #view(): SettingsView {
     const model = this.#model();
     return {
-      apiKey: { configured: this.#apiKey !== null },
+      apiKey: { configured: this.#apiKey !== null, anthropicKeyRemoved: this.#anthropicKeyRemoved },
       storage: { persistent: this.#storage.persistent, warning: this.#storage.warning },
       workspace: {
         path: this.#settings.workspaceDir,

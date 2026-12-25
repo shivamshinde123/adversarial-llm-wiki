@@ -126,7 +126,10 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
     const apiKey = view['apiKey'] as Record<string, unknown> | undefined;
     record(
       'settings reply says only whether a key is set',
-      apiKey !== undefined && JSON.stringify(Object.keys(apiKey)) === '["configured"]' && typeof apiKey['configured'] === 'boolean',
+      // Two booleans and nothing else: whether a key is set, and whether a saved
+      // Anthropic-era key was removed at start-up. Never the key or any part of it.
+      apiKey !== undefined && JSON.stringify(Object.keys(apiKey)) === '["configured","anthropicKeyRemoved"]'
+        && typeof apiKey['configured'] === 'boolean' && typeof apiKey['anthropicKeyRemoved'] === 'boolean',
       { apiKeyFields: apiKey === undefined ? null : Object.keys(apiKey), model: view['model'] },
     );
   });

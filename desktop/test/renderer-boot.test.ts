@@ -48,7 +48,7 @@ function fakeInvoke(external: string[]) {
         return { name: 'Adversarial Wiki', version: '0.1.0', electronVersion: '45.8.2', platform: 'win32', arch: 'x64', packaged: true, ipcContractVersion: IPC_CONTRACT_VERSION };
       case IPC_CHANNELS.settingsGet:
         return {
-          apiKey: { configured: false },
+          apiKey: { configured: false, anthropicKeyRemoved: false },
           storage: { persistent: true, warning: null },
           workspace: { path: 'C:\\ws', topicsDir: 'C:\\ws\\topics', defaultPath: 'C:\\Docs\\Adversarial Wiki' },
           model: { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL },

@@ -14,7 +14,7 @@ import {
 import { containsSecret, FakeSafeStorage, type FakeSafeStorageOptions } from './fixtures/fake-safe-storage.ts';
 
 // A made-up key in the right format. No real key is used in any test.
-const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+const KEY = 'sk-or-v1-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
 
 const dirs: string[] = [];
 afterEach(() => {

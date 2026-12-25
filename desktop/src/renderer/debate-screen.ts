@@ -36,7 +36,7 @@ import type { WikiRenderer } from './wiki-markdown.ts';
 
 export const DEBATE_SCREEN_MESSAGES = Object.freeze({
   offline: 'You are offline, so debating is off. You can still read past debates.',
-  noKey: 'No API key is set, so debating is off. Add your Anthropic API key in Settings. You can still read past debates.',
+  noKey: 'No API key is set, so debating is off. Add your OpenRouter API key in Settings. You can still read past debates.',
   notCompiled: 'Both wikis must be compiled before they can debate. Compile them in the Sources and Compile tab.',
   starting: 'Debating… This takes three model calls. You can open other topics meanwhile.',
   answering: 'Generating follow-up questions…',

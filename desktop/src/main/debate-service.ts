@@ -112,7 +112,7 @@ function failureMessage(reason: DebateFailure, error: unknown): string {
   if (reason === 'rate_limited' && error instanceof HelperError) {
     const wait = error.data['retry_after'];
     if (typeof wait === 'number' && Number.isFinite(wait) && wait > 0 && wait <= 3600) {
-      message += ` Anthropic asked to wait about ${Math.ceil(wait)} seconds.`;
+      message += ` OpenRouter asked to wait about ${Math.ceil(wait)} seconds.`;
     }
   }
   return message;

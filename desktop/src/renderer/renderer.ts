@@ -14,7 +14,13 @@
  * and the key is handed to the main process. Nothing sends it back: the
  * page only learns whether a key is configured.
  */
-import { normalizeApiKey, normalizeModel, type KeyTestResult, type SettingsView } from '../shared/settings-contract.ts';
+import {
+  isAnthropicKey,
+  normalizeApiKey,
+  normalizeModel,
+  type KeyTestResult,
+  type SettingsView,
+} from '../shared/settings-contract.ts';
 import type { WikiApi } from '../shared/renderer-api.ts';
 import { CompileScreen } from './compile-screen.ts';
 import { DebateScreen } from './debate-screen.ts';
@@ -29,7 +35,9 @@ declare global {
 }
 
 const GENERIC_FAILURE = 'That did not work. Open the logs from Settings for details.';
-const BAD_KEY = 'That does not look like an Anthropic API key. Keys start with "sk-ant-" and contain only letters, digits, "-" and "_".';
+const BAD_KEY = 'That does not look like an OpenRouter API key. Keys start with "sk-or-" and contain only letters, digits, "-" and "_".';
+const ANTHROPIC_KEY =
+  'That is an Anthropic key. Adversarial Wiki now uses OpenRouter, and Anthropic keys no longer work: create a key at openrouter.ai/keys.';
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -186,7 +194,9 @@ function render(): void {
     ? settings.storage.persistent
       ? 'A key is set and saved encrypted.'
       : 'A key is set for this session only.'
-    : 'No key is set.';
+    : settings.apiKey.anthropicKeyRemoved
+      ? 'No key is set. The saved Anthropic key was removed: Adversarial Wiki now uses OpenRouter, so enter an OpenRouter key.'
+      : 'No key is set.';
   ui.keyInputLabel.textContent = configured ? 'Replace the key' : 'API key';
   ui.keySave.textContent = configured ? 'Replace key' : 'Save key';
   ui.keyTest.disabled = !configured;
@@ -208,10 +218,11 @@ function update(settings: SettingsView): void {
 
 /** Reads the key, clears the field at once, and sends it. Resolves whether it was saved. */
 async function submitKey(input: HTMLInputElement, message: HTMLParagraphElement): Promise<boolean> {
+  const anthropic = isAnthropicKey(input.value);
   const key = normalizeApiKey(input.value);
   input.value = '';
   if (key === null) {
-    say(message, BAD_KEY, 'error');
+    say(message, anthropic ? ANTHROPIC_KEY : BAD_KEY, 'error');
     return false;
   }
   try {
@@ -280,7 +291,7 @@ function wireSettings(): void {
   });
   ui.keyTest.addEventListener('click', () =>
     void busy(keyButtons, async () => {
-      say(ui.keyMessage, 'Checking the key with Anthropic…');
+      say(ui.keyMessage, 'Checking the key with OpenRouter…');
       try {
         testMessage(await window.wiki.settings.testApiKey());
       } catch {
@@ -317,7 +328,11 @@ function wireSettings(): void {
     busy([ui.modelDefault], async () => {
       const model = normalizeModel(value);
       if (model === null) {
-        say(ui.modelMessage, 'A model id uses letters, digits and . _ : @ -, up to 128 characters.', 'error');
+        say(
+          ui.modelMessage,
+          'An OpenRouter model id looks like anthropic/claude-opus-4.6: letters, digits and . _ : @ / -, up to 128 characters.',
+          'error',
+        );
         return;
       }
       try {

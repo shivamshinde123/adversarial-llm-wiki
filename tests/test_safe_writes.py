@@ -89,7 +89,7 @@ def test_recompile_removes_stale_pages(compiled):
 def test_llm_failure_mid_compile_keeps_previous_wiki(compiled, fail_at):
     topic_dir, before = compiled
     responses: list[object] = _compile_responses(["Gamma", "Delta", "Epsilon"])
-    responses[fail_at] = LLMError("Anthropic API request failed: boom")
+    responses[fail_at] = LLMError("The OpenRouter request failed (HTTP 500).")
     with patch("adversarial_wiki.llm.call", side_effect=responses), pytest.raises(LLMError):
         compile_wiki("t", "pro", [("a.txt", "new")], topic_dir, reporter=NullReporter())
     assert _snapshot(topic_dir / "wiki" / "pro") == before

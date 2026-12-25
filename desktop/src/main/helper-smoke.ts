@@ -152,7 +152,7 @@ export async function runHelperSmoke(ctx: SmokeContext): Promise<SmokeReport> {
 
     await step('API key not in argv or environment', async () => {
       const text = JSON.stringify(launch);
-      return { pass: !text.includes(SMOKE_PLACEHOLDER_KEY) && !/ANTHROPIC/i.test(text), detail: { args: launch.args } };
+      return { pass: !text.includes(SMOKE_PLACEHOLDER_KEY) && !/OPENROUTER|ANTHROPIC|API_KEY/i.test(text), detail: { args: launch.args } };
     });
 
     await step('configure applied through stdin', async () => {

@@ -1,5 +1,5 @@
 /**
- * Encrypted storage of the owner's Anthropic API key.
+ * Encrypted storage of the owner's OpenRouter API key.
  *
  * The key is encrypted with Electron's `safeStorage` async API (DPAPI on
  * Windows, Keychain on macOS, the desktop keyring on Linux) and written as an

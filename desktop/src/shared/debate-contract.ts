@@ -154,11 +154,11 @@ export const DEBATE_FAILURES: readonly DebateFailure[] = Object.freeze([
 
 /** One plain sentence or two per failure. No codes beyond the HTTP status a user may search for. */
 export const DEBATE_MESSAGES: Readonly<Record<DebateFailure, string>> = Object.freeze({
-  missing_key: 'No API key is set. Add your Anthropic API key in Settings, then try again.',
+  missing_key: 'No API key is set. Add your OpenRouter API key in Settings, then try again.',
   invalid_key:
-    'Anthropic rejected the API key (401). Check the key in Settings, or create a new key in the Anthropic Console.',
-  rate_limited: "Anthropic's rate limit was reached (429). Wait a minute, then try again.",
-  network: 'Could not reach Anthropic. Check your internet connection, then try again.',
+    'OpenRouter rejected the API key (401). Check the key in Settings, or create a new key at openrouter.ai/keys.',
+  rate_limited: "OpenRouter's rate limit was reached (429). Wait a minute, then try again.",
+  network: 'Could not reach OpenRouter. Check your internet connection, then try again.',
   offline: 'You are offline. Debating needs an internet connection; you can still read past debates.',
   not_compiled: 'Both wikis must be compiled before they can debate. Compile this topic first.',
   busy: 'This topic is busy: it is compiling, or a debate round is running in this app or from the command line. Wait for it to finish, then try again.',
@@ -167,7 +167,7 @@ export const DEBATE_MESSAGES: Readonly<Record<DebateFailure, string>> = Object.f
     'This debate cannot take another round: it has reached the round limit, its saved state is damaged, or a round is running from the command line.',
   not_found: 'This topic no longer exists. It may have been renamed or deleted outside the app.',
   debate_not_found: 'This debate no longer exists. It may have been moved or deleted outside the app.',
-  model_error: 'Anthropic could not complete a request, so nothing was saved for this step. Try again later.',
+  model_error: 'A model request through OpenRouter failed, so nothing was saved for this step. Check the model id in Settings, or try again later.',
   helper_unavailable:
     'The background helper is not running, so the debate could not run. Restart the app; if this keeps happening, open the logs from Settings.',
   helper_restarted:

@@ -200,7 +200,7 @@ describe('debate jobs', () => {
     for (const [code, reason, data] of cases) {
       const { helper } = scriptedHelper({
         job: async () => {
-          throw new HelperError(code, `upstream text with C:\\Users\\owner and sk-ant-api03-SECRET (${code})`, data);
+          throw new HelperError(code, `upstream text with C:\\Users\\owner and sk-or-v1-SECRET (${code})`, data);
         },
       });
       const result = await service(helper).svc.start('remote-work', 'Q?');
@@ -209,7 +209,7 @@ describe('debate jobs', () => {
       assert.equal(result.reason, reason, code);
       assert.ok(result.message.startsWith(DEBATE_MESSAGES[reason]), code);
       assert.equal(result.message.includes('Users'), false);
-      assert.equal(result.message.includes('sk-ant'), false);
+      assert.equal(result.message.includes('sk-or'), false);
       if (code === 'rate_limited') assert.match(result.message, /wait about 7 seconds/);
     }
     assert.equal(debateFailure(new Error('plain')), 'error');

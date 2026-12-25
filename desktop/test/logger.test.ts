@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
 import { createFileLogger, createRedactor, LOG_FILE_NAME, PREVIOUS_LOG_FILE_NAME, REDACTED } from '../src/main/logger.ts';
 
-const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+const KEY = 'sk-or-v1-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
 
 const dirs: string[] = [];
 afterEach(() => {

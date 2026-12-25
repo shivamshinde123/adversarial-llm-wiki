@@ -70,7 +70,7 @@ with `<script>`, event handlers, `javascript:`, `file:`, `data:`, UNC and custom
 forms, SVG and styles renders inert), `test/library.test.ts`, `test/renderer-boot.test.ts`.
 - No signing configuration and no certificates. Builds are unsigned, per-user and need no admin rights.
 - No auto-update and no publishing (`publish: null`).
-- The Anthropic API key is handled only by the main process; see [API key storage](#api-key-storage).
+- The OpenRouter API key is handled only by the main process; see [API key storage](#api-key-storage).
 
 ## Manual sources and compile
 
@@ -165,7 +165,7 @@ main-process handlers too.
 - **Spawn:** `python.exe -I -m adversarial_wiki.server` by absolute path inside `resources/python`, with
   `shell: false`, a hidden console window and fixed arguments. `-I` ignores `PYTHON*` variables and the user
   site folder. The environment is built from an allowlist (system folders, temp, profile and proxy
-  variables) with `PATH` set to `System32` only: no `ANTHROPIC_*`, no `ADVERSARIAL_WIKI_*`, no `PYTHON*`, and
+  variables) with `PATH` set to `System32` only: no `OPENROUTER_*` or other key variables, no `ADVERSARIAL_WIKI_*`, no `PYTHON*`, and
   no other Python can be picked up. `ADVERSARIAL_WIKI_DEV_PYTHON` points development builds at a virtualenv
   and is ignored by packaged builds.
 - **API key:** never in argv or the environment. It is sent in a `configure` request on the helper's stdin,
@@ -191,7 +191,7 @@ tests never handle a real key; every test uses made-up keys and mocked or fake m
 
 - **Direction:** the key goes from the password field to the main process once (`settings:set-api-key`,
   checked against the same format the helper accepts), and the field is cleared at once. Nothing sends it
-  back: every settings reply carries only `apiKey: { configured: true | false }`, and the preload rebuilds
+  back: every settings reply carries only `apiKey: { configured, anthropicKeyRemoved }` (two booleans), and the preload rebuilds
   replies from the known fields, so an unexpected field cannot reach the page.
 - **At rest:** the main process encrypts the key with `safeStorage.encryptStringAsync` (after `ready`, and
   only when `isAsyncEncryptionAvailable()` resolves true) and writes the opaque blob to
@@ -209,14 +209,24 @@ tests never handle a real key; every test uses made-up keys and mocked or fake m
 - **Logs:** the main process never logs the key; log lines carry error names and codes, not messages. As a
   second guard, the log file (`<logs>/main.log`, opened by "Open logs") redacts any key the app was given,
   and the helper redacts it from its own output.
-- **Test key:** runs the helper's `key.check`, one `models.list` request with no retries and a 15 s limit,
-  which generates no tokens. 401, network, rate-limit and other failures map to fixed plain messages;
-  upstream error text is never shown.
+- **Test key:** runs the helper's `key.check`, one `GET https://openrouter.ai/api/v1/key` request with no
+  retries and a 15 s limit, which generates no tokens. 401/403, network, rate-limit and other failures map
+  to fixed plain messages; upstream error text is never shown.
+- **Provider:** OpenRouter only. The helper sends the key in an `Authorization: Bearer` header to the fixed
+  `https://openrouter.ai/api/v1` base URL, refuses HTTP redirects (so the header cannot follow one to another
+  host), and sends no `HTTP-Referer` or title header. The renderer makes no network calls and the CSP is
+  unchanged.
+- **Anthropic-era keys:** an Anthropic key (`sk-ant-...`) is refused by the IPC contract, by the settings
+  service and by the helper's `configure`. A blob saved by an earlier version holds such a key: at start-up
+  the main process deletes it without sending it anywhere (the log redactor still learns it), and Settings
+  says the old key was removed and asks for an OpenRouter key.
 - **Tests:** `test/settings-leak.test.ts` drives every settings action through the IPC handlers with a real
   helper child process (the stub helper) and a fake `safeStorage`, then scans every reply and error the
   renderer would get, every file under `userData` (settings, blob, logs) in UTF-8, UTF-16, base64 and hex,
-  and the helper's argv and environment for the key. `test/key-store.test.ts` and
-  `test/settings-service.test.ts` cover storage, removal, `basic_text` and the test-key mapping.
+  and the helper's argv and environment for the key; a second case does the same for an Anthropic key saved
+  by an earlier version. `test/key-store.test.ts`, `test/settings-service.test.ts` and
+  `test/settings-contract.test.ts` cover storage, removal, `basic_text`, Anthropic-era keys and the test-key
+  mapping.
 
 ## CI test switches
 

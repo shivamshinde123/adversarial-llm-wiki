@@ -28,7 +28,7 @@ jobs:
       # Builds are unsigned; never let electron-builder look for a certificate.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       # The smoke test makes no model call; an empty key fails fast if anything tries.
-      ANTHROPIC_API_KEY: ''
+      OPENROUTER_API_KEY: ''
       BUILD_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     defaults:
       run:

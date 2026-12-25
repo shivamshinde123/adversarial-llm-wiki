@@ -58,7 +58,7 @@ def topics_dir(tmp_path: Path) -> Path:
 
 def _cli_lint(tmp_path: Path, topics_dir: Path, topic: str) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("ADVERSARIAL_WIKI_")}
-    env.pop("ANTHROPIC_API_KEY", None)
+    env.pop("OPENROUTER_API_KEY", None)
     return subprocess.run(
         [sys.executable, "-I", "-X", "utf8", "-c", CLI, "lint", "--topic", topic, "--topics-dir", str(topics_dir)],
         cwd=tmp_path, env=env, capture_output=True, encoding="utf-8", timeout=TIMEOUT,

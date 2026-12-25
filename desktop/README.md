@@ -47,13 +47,18 @@ See [SECURITY.md](SECURITY.md#bundled-python-helper) for how it is isolated and 
 On first launch the app asks where topics live: the default `Documents\Adversarial Wiki` (created with a
 `topics` folder inside), or any folder the owner picks. Picking a folder named `topics`, such as the
 `topics` folder of a command-line checkout, opens it as it is; any other folder gets a `topics` folder
-inside. Then it offers to take the Anthropic API key, which can be skipped: browsing works without one.
+inside. Then it offers to take the OpenRouter API key, which can be skipped: browsing works without one.
 
 Settings can set, replace, remove and test the key, change the workspace (the running helper is re-pointed
-without a restart), override the model (default `claude-opus-4-6`), show the version and open the log
+without a restart), override the model (an OpenRouter model id; default `anthropic/claude-opus-4.6`), show the version and open the log
 folder. The key is encrypted with Electron's `safeStorage` and never returned to the page; see
 [SECURITY.md](SECURITY.md#api-key-storage). Non-secret settings are in `<userData>/settings.json` and the
 main-process log is `<logs>/main.log`.
+
+All model calls go through OpenRouter, the only provider; create a key at <https://openrouter.ai/keys>.
+Anthropic keys no longer work: a key saved by an earlier version (an Anthropic key) is deleted at the
+first start after the update, never sent anywhere, and Settings asks for an OpenRouter key. Typing an
+Anthropic key is refused with a plain message.
 
 ## Topic library and wiki browser
 
@@ -87,7 +92,7 @@ writes the same files.
 - **Compile** shows each step as it happens, a progress bar per side and **Cancel**. Cancel stops at the
   next step; a side whose new wiki was not finished keeps its previous wiki exactly as it was, and the
   message says which side, if any, was already rebuilt. Other topics can be opened meanwhile.
-- **Errors** are shown as plain sentences: no key, a rejected key (401), Anthropic's rate limit (429), no
+- **Errors** are shown as plain sentences: no key, a rejected key (401), OpenRouter's rate limit (429), no
   connection, a web search that found nothing (the free search service is rate limited; wait and retry, or
   use a manual topic), a topic already compiling (here or from the command line), and cancelled.
 - Compile is off, with the reason shown, when the computer is offline or no API key is set. Adding and

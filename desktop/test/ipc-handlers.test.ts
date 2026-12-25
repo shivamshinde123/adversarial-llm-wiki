@@ -28,10 +28,10 @@ const APP_INFO: AppInfo = {
   ipcContractVersion: 2,
 };
 
-const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+const KEY = 'sk-or-v1-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
 
 const VIEW: SettingsView = {
-  apiKey: { configured: false },
+  apiKey: { configured: false, anthropicKeyRemoved: false },
   storage: { persistent: true, warning: null },
   workspace: { path: null, topicsDir: null, defaultPath: 'C:\\Users\\owner\\Documents\\Adversarial Wiki' },
   model: { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL },
@@ -52,7 +52,7 @@ function fakeSettings(calls: Array<[string, unknown]>, fail = false): SettingsHa
   };
   return {
     view: () => run('view', undefined, VIEW),
-    setApiKey: (key) => run('setApiKey', key, { ...VIEW, apiKey: { configured: true } }),
+    setApiKey: (key) => run('setApiKey', key, { ...VIEW, apiKey: { configured: true, anthropicKeyRemoved: false } }),
     removeApiKey: () => run('removeApiKey', undefined, VIEW),
     testApiKey: () => run('testApiKey', undefined, { outcome: 'valid' as const, message: 'ok' }),
     chooseWorkspace: (choice) => run('chooseWorkspace', choice, { changed: true, settings: VIEW }),
@@ -264,7 +264,7 @@ describe('settings IPC', () => {
     await call(IPC_CHANNELS.settingsTestApiKey, event());
     await call(IPC_CHANNELS.settingsChooseWorkspace, event(), 'default');
     await call(IPC_CHANNELS.settingsChooseWorkspace, event(), 'browse');
-    await call(IPC_CHANNELS.settingsSetModel, event(), 'claude-sonnet-4-5');
+    await call(IPC_CHANNELS.settingsSetModel, event(), 'anthropic/claude-sonnet-4.6');
     await call(IPC_CHANNELS.settingsSetModel, event(), null);
     await call(IPC_CHANNELS.settingsSetModel, event(), '  ');
     assert.deepEqual(settingsCalls, [
@@ -274,7 +274,7 @@ describe('settings IPC', () => {
       ['testApiKey', undefined],
       ['chooseWorkspace', 'default'],
       ['chooseWorkspace', 'browse'],
-      ['setModel', 'claude-sonnet-4-5'],
+      ['setModel', 'anthropic/claude-sonnet-4.6'],
       ['setModel', null],
       ['setModel', null],
     ]);
@@ -314,7 +314,7 @@ describe('settings IPC', () => {
       [IPC_CHANNELS.settingsRemoveApiKey, []],
       [IPC_CHANNELS.settingsTestApiKey, []],
       [IPC_CHANNELS.settingsChooseWorkspace, ['browse']],
-      [IPC_CHANNELS.settingsSetModel, ['claude-x']],
+      [IPC_CHANNELS.settingsSetModel, ['test/model-x']],
       [IPC_CHANNELS.appOpenLogs, []],
       [IPC_CHANNELS.topicsList, []],
       [IPC_CHANNELS.topicsGet, ['remote-work']],

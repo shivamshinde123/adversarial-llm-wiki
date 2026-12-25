@@ -27,7 +27,7 @@ Both front ends write the same files in the same layout, so a topic made by one 
                                                        │
                               ┌────────────────────────┼──────────────────────┐
                               ▼                        ▼                      ▼
-                     Anthropic API            DuckDuckGo search and      topics/ folder
+                     OpenRouter API           DuckDuckGo search and      topics/ folder
                      (compile, debate,        page fetches (auto mode    in the workspace
                      Test key)                and .url sources)
 ```
@@ -64,7 +64,7 @@ dialogs, and dropped files are resolved by the preload with `webUtils.getPathFor
   `app://wiki`, then validates every argument. Failures reach the page only as a generic error or a fixed
   reason code with a fixed message; paths, stack traces and upstream error text stay in the main-process
   log.
-- **Settings and the key:** non-secret settings are in `<userData>/settings.json`. The Anthropic API key is
+- **Settings and the key:** non-secret settings are in `<userData>/settings.json`. The OpenRouter API key is
   encrypted with Electron `safeStorage` (DPAPI on Windows) in `<userData>/api-key.bin` and is never sent
   back to the page.
 - **Services:** the topic library, source copying and compile jobs, debate jobs and history, and health
@@ -102,7 +102,7 @@ that it lists exactly the methods and error codes the server implements. In shor
   - A new method or error code is added to `docs/sidecar-protocol.md` in the same change, or
     `tests/test_server.py` fails.
   - The key arrives only in `configure` and is redacted from everything the helper writes. The helper
-    ignores `ANTHROPIC_API_KEY` and `.env`.
+    ignores `OPENROUTER_API_KEY` and `.env`.
   - The helper never reads a path the app supplies for source content: `sources.add` takes the file's name
     and text.
   - Fake mode (`--fake`) exists only for tests and the CI smoke test; the app never starts it otherwise.

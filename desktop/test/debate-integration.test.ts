@@ -2,7 +2,7 @@
  * The Debates tab's whole main-process path against the real Python helper:
  * window.wiki -> IPC handlers -> DebateService -> helper over its pipes,
  * with the repository's fakes (`tests/sidecar_fakes.py`: canned model
- * output, scripted Anthropic errors, an optional delay per model call).
+ * output, scripted OpenRouter errors, an optional delay per model call).
  * Nothing leaves the machine and no key is real.
  *
  * Covers start, clarifying rounds, Stop (nothing is written for the step
@@ -30,7 +30,7 @@ import { findTestPython } from './fixtures/python.ts';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const FAKES = path.join(REPO, 'tests', 'sidecar_fakes.py');
-const KEY = 'sk-ant-api03-FAKEKEYFORDEBATETESTS_0123456789abcdefghij';
+const KEY = 'sk-or-v1-FAKEKEYFORDEBATETESTS_0123456789abcdefghij';
 const python = findTestPython();
 
 const TOPIC = 'remote-work';
@@ -105,7 +105,7 @@ function assertFailure(result: DebateResult, reason: DebateFailure): void {
   if (result.ok) return;
   assert.equal(result.reason, reason);
   assert.ok(result.message.startsWith(DEBATE_MESSAGES[reason]), result.message);
-  for (const leak of [KEY, 'sk-ant', 'Traceback', 'Error code', os.tmpdir()]) {
+  for (const leak of [KEY, 'sk-or-v1', 'Traceback', 'Error code', os.tmpdir()]) {
     assert.equal(result.message.includes(leak), false, `${reason} message leaks ${leak}`);
   }
 }
@@ -138,7 +138,7 @@ function cliDebate(workDir: string, topicsDir: string, answers: readonly string[
     ['-I', '-X', 'utf8', '-c', code, 'debate', '--topic', TOPIC, '--question', QUESTION, '--topics-dir', topicsDir],
     {
       cwd: workDir,
-      env: { ...helperEnvironment(process.env, process.platform), ANTHROPIC_API_KEY: KEY },
+      env: { ...helperEnvironment(process.env, process.platform), OPENROUTER_API_KEY: KEY },
       input: [...answers, 'stop', ''].join('\n'),
       encoding: 'utf8',
       timeout: 120_000,
@@ -349,7 +349,7 @@ describe('debate screen against the real helper (fakes)', { skip: python === nul
     }
   });
 
-  it('maps Anthropic failures, a missing key, an uncompiled topic and offline to their messages', async () => {
+  it('maps OpenRouter failures, a missing key, an uncompiled topic and offline to their messages', async () => {
     const cases: Array<[Record<string, string>, DebateFailure, RegExp?]> = [
       [{ FAKE_LLM_MODE: 'auth' }, 'invalid_key'],
       [{ FAKE_LLM_MODE: 'rate' }, 'rate_limited', /wait about 7 seconds/],

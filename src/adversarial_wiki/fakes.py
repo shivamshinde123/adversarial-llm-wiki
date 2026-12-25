@@ -4,11 +4,12 @@
 serves. The real server, core library and ``llm.call`` then run unchanged,
 but nothing leaves the machine:
 
-- ``anthropic.Anthropic`` is replaced by a client whose ``messages.stream``
-  returns canned text chosen by the system prompt, and whose
-  ``models.list`` (used by ``key.check``) returns an empty page. No request
-  is sent, so any well-formed key given to ``configure`` works and nothing is
-  billed.
+- ``llm``'s HTTP opener is replaced (``llm.set_opener``) by one that answers
+  ``POST /chat/completions`` with a canned OpenRouter event stream chosen by
+  the system prompt, and ``GET /key`` (used by ``key.check``) with canned key
+  information. The real request building and stream parsing still run, but
+  no connection is opened, so any well-formed key given to ``configure``
+  works and nothing is billed.
 - ``ddgs.DDGS`` returns one made-up ``https://example.test/...`` result per
   query, and ``trafilatura.fetch_url`` / ``extract`` return canned text
   without opening a connection.
@@ -21,10 +22,13 @@ launch never does. The contract tests in ``tests/`` use the richer fakes in
 
 from __future__ import annotations
 
+import io
+import json
 import logging
 import time
+import urllib.error
 import zlib
-from types import SimpleNamespace
+from email.message import Message
 
 logger = logging.getLogger("adversarial_wiki.fakes")
 
@@ -67,29 +71,105 @@ def respond(system: str, user: str) -> str:
     return ARTICLE.format(title=title)
 
 
-class FakeStream:
-    """Stands in for the SDK's message stream; yields ten ticks over ``delay`` seconds."""
+def chunk(content: str = "", finish_reason: str | None = None, **extra: object) -> dict:
+    """One OpenRouter ``chat.completion.chunk`` carrying ``content``."""
+    return {
+        "id": "gen-fake",
+        "object": "chat.completion.chunk",
+        "created": 0,
+        "model": "fake",
+        "choices": [{
+            "index": 0,
+            "delta": {"role": "assistant", "content": content},
+            "finish_reason": finish_reason,
+            "native_finish_reason": finish_reason,
+        }],
+        **extra,
+    }
 
-    def __init__(self, text: str, delay: float) -> None:
-        self._text = text
-        self._delay = delay
 
-    def __enter__(self) -> FakeStream:
-        return self
+def sse(events: list[object], *, done: bool = True) -> bytes:
+    """Encode events as an OpenRouter server-sent event stream.
 
-    def __exit__(self, *exc: object) -> bool:
-        return False
+    A ``str`` event is sent as-is (a comment or raw data line); anything else
+    is sent as ``data: <json>``. A ``[DONE]`` marker ends the stream unless
+    ``done`` is false.
+    """
+    lines = []
+    for event in events:
+        lines.append(event if isinstance(event, str) else f"data: {json.dumps(event)}\n\n")
+    if done:
+        lines.append("data: [DONE]\n\n")
+    return "".join(lines).encode("utf-8")
 
-    def __iter__(self):
-        steps = 10
-        for _ in range(steps):
-            time.sleep(self._delay / steps)
-            yield SimpleNamespace(type="ping")
 
-    def get_final_message(self) -> SimpleNamespace:
-        return SimpleNamespace(
-            content=[SimpleNamespace(type="text", text=self._text)], stop_reason="end_turn",
-        )
+def completion_stream(text: str, finish_reason: str = "stop") -> bytes:
+    """A whole successful stream for ``text``: keep-alive, text, finish, usage chunk."""
+    usage = {"prompt_tokens": 5, "completion_tokens": 7, "total_tokens": 12}
+    return sse([
+        ": OPENROUTER PROCESSING\n\n",
+        chunk(text),
+        chunk("", finish_reason),
+        chunk("", finish_reason, usage=usage),
+    ])
+
+
+#: Body of a successful ``GET /key``; the fields follow OpenRouter's documented shape.
+KEY_INFO = {"data": {"label": "fake", "limit": None, "usage": 0, "is_free_tier": False}}
+
+
+def _headers(content_type: str, extra: dict[str, str] | None = None) -> Message:
+    headers = Message()
+    headers["Content-Type"] = content_type
+    for name, value in (extra or {}).items():
+        headers[name] = value
+    return headers
+
+
+class FakeResponse:
+    """Stands in for ``http.client.HTTPResponse``; streams its body in ten steps over ``delay``."""
+
+    def __init__(self, body: bytes, content_type: str, *, delay: float = 0.0, status: int = 200,
+                 headers: dict[str, str] | None = None) -> None:
+        self.status = status
+        self.headers = _headers(content_type, headers)
+        self._lines = io.BytesIO(body).readlines()
+        self._pause = delay / max(len(self._lines), 1)
+        self._body = io.BytesIO(body)
+        self.closed = False
+
+    def readline(self, limit: int = -1) -> bytes:
+        if not self._lines or self.closed:
+            return b""
+        time.sleep(self._pause)
+        return self._lines.pop(0)
+
+    def read(self, amt: int | None = None) -> bytes:
+        return self._body.read(amt)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def http_error(url: str, status: int, body: object, headers: dict[str, str] | None = None
+               ) -> urllib.error.HTTPError:
+    """The ``HTTPError`` urllib raises for a non-2xx answer with a JSON ``body``."""
+    return urllib.error.HTTPError(
+        url, status, "fake", _headers("application/json", headers),
+        io.BytesIO(json.dumps(body).encode("utf-8")),
+    )
+
+
+def prompt_of(request) -> tuple[str, str]:
+    """The (system, user) texts of a chat completion request built by ``llm.call``."""
+    body = json.loads(request.data)
+    system = user = ""
+    for message in body.get("messages", []):
+        if message.get("role") == "system":
+            system = message.get("content", "")
+        elif message.get("role") == "user":
+            user = message.get("content", "")
+    return system, user
 
 
 def search_results(query: str) -> list[dict]:
@@ -99,35 +179,26 @@ def search_results(query: str) -> list[dict]:
 
 
 def install(delay: float = 0.0) -> None:
-    """Replace the Anthropic client, web search and page fetch with fakes.
+    """Replace the OpenRouter opener, web search and page fetch with fakes.
 
     Args:
         delay: Seconds each fake model call takes, streamed in ten steps so a
             cancel can land mid-call. Clamped to 0..``MAX_DELAY_SECONDS``.
     """
-    import anthropic
     import ddgs
 
+    from adversarial_wiki import llm
     from adversarial_wiki.sources import import_trafilatura
 
     trafilatura = import_trafilatura()
     delay = min(max(float(delay), 0.0), MAX_DELAY_SECONDS)
 
-    class FakeMessages:
-        def stream(self, *, model, max_tokens, system, messages, **_kwargs):
-            return FakeStream(respond(system, messages[0]["content"]), delay)
-
-    class FakeModels:
-        def list(self, **_kwargs: object) -> SimpleNamespace:
-            return SimpleNamespace(data=[])
-
-    class FakeAnthropic:
-        def __init__(self, *, api_key: str, **_kwargs: object) -> None:
-            self.messages = FakeMessages()
-            self.models = FakeModels()
-
-        def with_options(self, **_kwargs: object) -> FakeAnthropic:
-            return self
+    def fake_open(request, timeout: float) -> FakeResponse:
+        if request.get_method() == "GET" and request.full_url.endswith("/key"):
+            return FakeResponse(json.dumps(KEY_INFO).encode("utf-8"), "application/json")
+        system, user = prompt_of(request)
+        return FakeResponse(completion_stream(respond(system, user)), "text/event-stream",
+                            delay=delay)
 
     class FakeDDGS:
         def __init__(self, *_args: object, **_kwargs: object) -> None:
@@ -142,7 +213,7 @@ def install(delay: float = 0.0) -> None:
         def text(self, query: str, max_results: int = 5, **_kwargs: object) -> list[dict]:
             return search_results(query)
 
-    anthropic.Anthropic = FakeAnthropic  # type: ignore[misc]
+    llm.set_opener(fake_open)
     ddgs.DDGS = FakeDDGS  # type: ignore[misc]
     trafilatura.fetch_url = lambda url, *a, **k: f"<html><body>{url}</body></html>"
     trafilatura.extract = lambda html, *a, **k: f"Fetched text from {html[12:60]}"

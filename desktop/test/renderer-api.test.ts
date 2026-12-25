@@ -4,10 +4,10 @@ import { IPC_CHANNELS, IPC_EVENT_CHANNELS, IpcValidationError, type IpcChannel }
 import { createRendererApi } from '../src/shared/renderer-api.ts';
 import { DEFAULT_MODEL } from '../src/shared/settings-contract.ts';
 
-const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+const KEY = 'sk-or-v1-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
 
 const VIEW = {
-  apiKey: { configured: true },
+  apiKey: { configured: true, anthropicKeyRemoved: false },
   storage: { persistent: true, warning: null },
   workspace: { path: 'C:\\ws', topicsDir: 'C:\\ws\\topics', defaultPath: 'C:\\Docs\\Adversarial Wiki' },
   model: { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL },
@@ -74,10 +74,10 @@ describe('window.wiki API', () => {
 
 describe('window.wiki.settings', () => {
   it('drops any field the contract does not know, so a key can never reach the page', async () => {
-    const leaky = recorder({ ...VIEW, apiKey: { configured: true, key: KEY }, apiKeyValue: KEY });
+    const leaky = recorder({ ...VIEW, apiKey: { configured: true, anthropicKeyRemoved: false, key: KEY }, apiKeyValue: KEY });
     const view = await createRendererApi(leaky.invoke).settings.get();
     assert.equal(JSON.stringify(view).includes(KEY), false);
-    assert.deepEqual(Object.keys(view.apiKey), ['configured']);
+    assert.deepEqual(Object.keys(view.apiKey), ['configured', 'anthropicKeyRemoved']);
     assert.deepEqual(Object.keys(view).sort(), ['apiKey', 'appVersion', 'firstRun', 'model', 'storage', 'workspace']);
     assert.equal(Object.isFrozen(view) && Object.isFrozen(view.apiKey), true);
   });
@@ -107,14 +107,14 @@ describe('window.wiki.settings', () => {
     const r = recorder(VIEW);
     const api = createRendererApi(r.invoke);
     await api.settings.removeApiKey();
-    await api.settings.setModel('  claude-sonnet-4-5 ');
+    await api.settings.setModel('  anthropic/claude-sonnet-4.6 ');
     await api.settings.setModel('');
     await api.settings.setModel(null);
     await assert.rejects(api.settings.setModel('bad model'), IpcValidationError);
     await assert.rejects(api.settings.chooseWorkspace('C:\\x' as never), IpcValidationError);
     assert.deepEqual(r.calls, [
       { channel: IPC_CHANNELS.settingsRemoveApiKey, args: [] },
-      { channel: IPC_CHANNELS.settingsSetModel, args: ['claude-sonnet-4-5'] },
+      { channel: IPC_CHANNELS.settingsSetModel, args: ['anthropic/claude-sonnet-4.6'] },
       { channel: IPC_CHANNELS.settingsSetModel, args: [null] },
       { channel: IPC_CHANNELS.settingsSetModel, args: [null] },
     ]);
@@ -123,7 +123,7 @@ describe('window.wiki.settings', () => {
     assert.equal((await createRendererApi(ws.invoke).settings.chooseWorkspace('browse')).changed, true);
     assert.deepEqual(ws.calls, [{ channel: IPC_CHANNELS.settingsChooseWorkspace, args: ['browse'] }]);
 
-    const test = recorder({ outcome: 'invalid', message: 'Anthropic rejected this key (401).' });
+    const test = recorder({ outcome: 'invalid', message: 'OpenRouter rejected this key.' });
     assert.equal((await createRendererApi(test.invoke).settings.testApiKey()).outcome, 'invalid');
     await assert.rejects(createRendererApi(recorder({ outcome: 'hacked', message: '' }).invoke).settings.testApiKey(), IpcValidationError);
 

@@ -82,9 +82,10 @@ Wiki** to the Start menu. It does not start the app; open it from the Start menu
 1. **Workspace:** choose where topics live. The default is `Documents\Adversarial Wiki`, with a `topics`
    folder inside. You can pick another folder; if you pick a folder named `topics`, such as the `topics`
    folder of a command-line checkout, the app uses it as it is.
-2. **API key:** paste your Anthropic API key, or skip. Browsing, reading past debates and health checks
+2. **API key:** paste your OpenRouter API key, or skip. Browsing, reading past debates and health checks
    work without a key; compiling and debating need one. You can add, replace, test or remove the key later
-   in **Settings**, which also sets the model (default `claude-opus-4-6`; only Anthropic models).
+   in **Settings**, which also sets the model (default `anthropic/claude-opus-4.6`; any OpenRouter model id).
+   See [Model provider: OpenRouter](#model-provider-openrouter).
 3. Create a topic with **+ New topic**, add sources (manual) or stances (auto) in **Sources and Compile**,
    compile, then ask a question in **Debates**.
 
@@ -104,14 +105,18 @@ in the app first, or delete that folder afterwards, if you want the encrypted ke
 
 ### API key handling
 
-- You enter the key yourself in the app. The app never reads `ANTHROPIC_API_KEY` or `.env`; those are for
+- You enter the key yourself in the app. The app never reads `OPENROUTER_API_KEY` or `.env`; those are for
   the command line.
 - The key is encrypted with Windows DPAPI (through Electron `safeStorage`) and stored in `api-key.bin`.
   The page you see never gets it back; it is passed to the bundled Python process only on its standard
   input, never on the command line, in the environment or in logs.
-- **Test key** in Settings makes one request that lists models and generates no tokens.
-- Model calls are billed to your Anthropic account as with the command line. Each compile and each
+- **Test key** in Settings makes one request (`GET /api/v1/key`, which describes the key) and generates no
+  tokens.
+- Model calls are billed to your OpenRouter account as with the command line. Each compile and each
   debate round makes several calls; the default model is one of the more expensive ones.
+- **Anthropic keys no longer work.** A key saved by an earlier version of the app was an Anthropic key; on
+  the first start after the update the app deletes it, never sends it anywhere, and Settings asks for an
+  OpenRouter key.
 - DPAPI stops other Windows users and other machines from decrypting the key. It does **not** stop other
   programs running as your own Windows user, which can ask DPAPI to decrypt it.
 
@@ -171,18 +176,40 @@ cd adversarial-llm-wiki
 pip install -e .
 ```
 
-**API keys** — copy `.env.example` to `.env` and fill in:
+**API keys** — copy `.env.example` to `.env` and fill in your [OpenRouter](https://openrouter.ai/keys) key:
 
 ```env
-ANTHROPIC_API_KEY=sk-ant-...
+OPENROUTER_API_KEY=sk-or-v1-...
 ```
 
 **Optional settings** (environment variables, also read from `.env`):
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `ADVERSARIAL_WIKI_MODEL` | `claude-opus-4-6` | Anthropic model ID used for every LLM call |
+| `ADVERSARIAL_WIKI_MODEL` | `anthropic/claude-opus-4.6` | OpenRouter model ID used for every LLM call |
 | `ADVERSARIAL_WIKI_TOPICS_DIR` | `./topics` | Folder that holds all topics (the `--topics-dir` flag overrides it) |
+
+### Model provider: OpenRouter
+
+Every model call goes to [OpenRouter](https://openrouter.ai), which serves models from many providers
+behind one API. OpenRouter is the only provider.
+
+- **Key:** create one at <https://openrouter.ai/keys> (it starts with `sk-or-v1-`), and give it a credit
+  limit there if you want a hard cap on spending. The command line reads it from `OPENROUTER_API_KEY`;
+  the desktop app asks for it in Settings.
+- **Default model:** `anthropic/claude-opus-4.6`, which is Claude Opus 4.6 as listed in
+  [OpenRouter's model catalog](https://openrouter.ai/anthropic/claude-opus-4.6): the same model this
+  project used before it moved to OpenRouter, so answers keep the same quality. It is one of the more
+  expensive models, and each compile and debate makes several long calls, so a run costs noticeably more
+  than with a small model. OpenRouter lists its current prices on the model's page.
+- **Changing the model:** set `ADVERSARIAL_WIKI_MODEL` (command line, or `.env`), or enter a model id in
+  the desktop app's **Settings → Model**. Use the id exactly as OpenRouter's catalog shows it, in the form
+  `author/model`, for example `anthropic/claude-sonnet-4.6`. A cheaper model lowers the cost; a smaller
+  one may write weaker wikis and debates.
+- **Migrating from the Anthropic version:** Anthropic keys (`sk-ant-...`) no longer work and are refused
+  before any request is made, and `ANTHROPIC_API_KEY` is no longer read. Create an OpenRouter key and set
+  `OPENROUTER_API_KEY` instead. A model setting such as `claude-opus-4-6` must become an OpenRouter id
+  such as `anthropic/claude-opus-4.6`.
 
 ---
 
@@ -411,7 +438,7 @@ Runs the helper process the desktop app talks to. It reads newline-delimited JSO
 adversarial-wiki serve --stdio      # same as: python -m adversarial_wiki.server
 ```
 
-The helper takes the API key only from the app's `configure` message and ignores `ANTHROPIC_API_KEY` and `.env`. The full protocol is in [`docs/sidecar-protocol.md`](docs/sidecar-protocol.md).
+The helper takes the API key only from the app's `configure` message and ignores `OPENROUTER_API_KEY` and `.env`. The full protocol is in [`docs/sidecar-protocol.md`](docs/sidecar-protocol.md).
 
 ---
 
@@ -581,8 +608,9 @@ MIT — see [LICENSE](LICENSE).
 
 | Package | Purpose |
 |---|---|
-| `anthropic` | LLM calls (default model: `claude-opus-4-6`, override with `ADVERSARIAL_WIKI_MODEL`) |
 | `click` | CLI framework |
 | `python-dotenv` | `.env` file loading |
 | `trafilatura` | URL-to-text extraction |
 | `ddgs` | Web search via DuckDuckGo (auto mode, no API key needed) |
+
+Model calls go to OpenRouter through Python's standard library (`urllib`); no provider SDK is installed.

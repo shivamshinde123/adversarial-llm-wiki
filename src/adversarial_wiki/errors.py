@@ -15,7 +15,7 @@ class WikiError(Exception):
 
 
 class MissingApiKey(WikiError):
-    """No Anthropic API key was configured or found in the environment."""
+    """No usable OpenRouter API key was configured or found in the environment."""
 
 
 class Cancelled(WikiError):
@@ -26,7 +26,39 @@ class Cancelled(WikiError):
 
 
 class LLMError(WikiError):
-    """The Anthropic API call failed or returned no usable text."""
+    """The OpenRouter request failed or returned no usable text.
+
+    The message is always a fixed, plain sentence; it never carries upstream
+    error text. The attributes let a front end classify the failure:
+
+    Attributes:
+        kind: ``"auth"`` (the key was rejected), ``"rate_limit"`` (429),
+            ``"network"`` (OpenRouter could not be reached, or the
+            connection dropped) or ``"error"`` (anything else).
+        status: The HTTP status, or the error code OpenRouter reported in the
+            body, when there is one.
+        retry_after: Seconds from a ``Retry-After`` header, when sent.
+        timeout: True when a network failure was a timeout.
+        error_type: OpenRouter's typed error code (``error.metadata.error_type``),
+            when it sent a well-formed one.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        kind: str = "error",
+        status: int | None = None,
+        retry_after: int | None = None,
+        timeout: bool = False,
+        error_type: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.status = status
+        self.retry_after = retry_after
+        self.timeout = timeout
+        self.error_type = error_type
 
 
 class TopicNotFound(WikiError):
