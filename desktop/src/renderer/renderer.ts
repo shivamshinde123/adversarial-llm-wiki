@@ -3,9 +3,12 @@
  * process only through `window.wiki`.
  *
  * Screens: the first-run flow (workspace, then an optional key), the topic
- * library (`library.ts`: sidebar, New topic dialog, Wiki tab), the Sources
+ * library (`library.ts`: sidebar, New topic dialog, Wiki tab), the Both
+ * sides split view (`split-view.ts`, the first tab of a topic), the Sources
  * and Compile tab (`compile-screen.ts`), the Debates tab
  * (`debate-screen.ts`), the Health tab (`health-screen.ts`) and Settings.
+ * The header's Rebuild opens the Sources and Compile tab; there is no
+ * Export, because neither the app nor the CLI has an export feature.
  * Every dynamic value is written with `textContent`, never as HTML; wiki
  * and debate markdown reach the page only as the sanitized fragment from
  * `wiki-markdown.ts`.
@@ -22,10 +25,12 @@ import {
   type SettingsView,
 } from '../shared/settings-contract.ts';
 import type { WikiApi } from '../shared/renderer-api.ts';
+import type { TopicDetail } from '../shared/topics-contract.ts';
 import { CompileScreen } from './compile-screen.ts';
 import { DebateScreen } from './debate-screen.ts';
 import { HealthScreen } from './health-screen.ts';
 import { Library, type LayoutStore } from './library.ts';
+import { SplitView } from './split-view.ts';
 import { createWikiRenderer, routeLinkClick } from './wiki-markdown.ts';
 
 declare global {
@@ -48,6 +53,7 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 const ui = {
   status: element('status', HTMLParagraphElement),
   openSettings: element('open-settings', HTMLButtonElement),
+  headerRebuild: element('header-rebuild', HTMLButtonElement),
   home: element('home-view', HTMLDivElement),
   homeKeyNotice: element('home-key-notice', HTMLParagraphElement),
   firstRun: element('first-run-view', HTMLElement),
@@ -104,6 +110,10 @@ function layoutStore(): LayoutStore | null {
 let compileScreen: CompileScreen | null = null;
 let debateScreen: DebateScreen | null = null;
 let healthScreen: HealthScreen | null = null;
+let splitView: SplitView | null = null;
+/** The topic the library shows, for the header's Rebuild. */
+let openTopic: TopicDetail | null = null;
+let currentView: View | null = null;
 const wikiRenderer = createWikiRenderer(window);
 
 const library = new Library({
@@ -112,6 +122,9 @@ const library = new Library({
   renderer: wikiRenderer,
   storage: layoutStore(),
   onTopicShown: (topic) => {
+    openTopic = topic;
+    renderHeader();
+    splitView?.show(topic);
     compileScreen?.show(topic);
     debateScreen?.show(topic);
     healthScreen?.show(topic);
@@ -127,7 +140,27 @@ compileScreen = new CompileScreen({
   onCompiled: () => library.reload(),
   onSourcesChanged: (topic) => library.refreshTopic(topic),
 });
-debateScreen = new DebateScreen({ document, api: window.wiki, renderer: wikiRenderer, online: () => navigator.onLine });
+/** Rebuild and the build actions of the Both sides view open the existing compile flow. */
+function openCompile(): void {
+  library.selectSection('compile');
+  document.getElementById('compile-start')?.focus();
+}
+debateScreen = new DebateScreen({
+  document,
+  api: window.wiki,
+  renderer: wikiRenderer,
+  online: () => navigator.onLine,
+  onRunChange: (topic, running) => splitView?.debateRunChanged(topic, running),
+});
+splitView = new SplitView({
+  document,
+  api: window.wiki,
+  renderer: wikiRenderer,
+  online: () => navigator.onLine,
+  openCompile,
+  onDebateSaved: (topic, debate) => debateScreen?.debateSaved(topic, debate),
+  runningElsewhere: (topic) => debateScreen?.isRunning(topic) ?? false,
+});
 // Lint is offline and needs no key, so the Health tab takes neither the online state nor the key.
 healthScreen = new HealthScreen({
   document,
@@ -143,17 +176,28 @@ healthScreen = new HealthScreen({
 window.addEventListener('online', () => {
   compileScreen?.setOnline(true);
   debateScreen?.setOnline(true);
+  splitView?.setOnline(true);
 });
 window.addEventListener('offline', () => {
   compileScreen?.setOnline(false);
   debateScreen?.setOnline(false);
+  splitView?.setOnline(false);
 });
 
+/** Rebuild shows only on the library with a topic open; it says Build for a topic never compiled. */
+function renderHeader(): void {
+  const topic = openTopic;
+  ui.headerRebuild.hidden = currentView !== 'home' || topic === null;
+  ui.headerRebuild.textContent = topic !== null && !topic.compiled.pro && !topic.compiled.con ? 'Build' : 'Rebuild';
+}
+
 function show(view: View): void {
+  currentView = view;
   ui.home.hidden = view !== 'home';
   ui.firstRun.hidden = view !== 'first-run';
   ui.settings.hidden = view !== 'settings';
   ui.openSettings.hidden = view !== 'home';
+  renderHeader();
   // The workspace may have changed, or the CLI may have added topics.
   if (view === 'home') void library.reload();
 }
@@ -185,6 +229,7 @@ function render(): void {
   ui.homeKeyNotice.hidden = settings.apiKey.configured;
   compileScreen?.setKeyConfigured(settings.apiKey.configured);
   debateScreen?.setKeyConfigured(settings.apiKey.configured);
+  splitView?.setKeyConfigured(settings.apiKey.configured);
   ui.firstRunDefaultPath.textContent = settings.workspace.defaultPath;
   showWarning(ui.firstRunStorageWarning, settings);
   showWarning(ui.storageWarning, settings);
@@ -275,6 +320,9 @@ function finishFirstRun(): void {
 }
 
 function wireSettings(): void {
+  ui.headerRebuild.addEventListener('click', () => {
+    if (openTopic !== null) openCompile();
+  });
   ui.openSettings.addEventListener('click', () => {
     for (const message of [ui.keyMessage, ui.workspaceMessage, ui.modelMessage, ui.logsMessage]) say(message, '');
     show('settings');
@@ -366,9 +414,15 @@ async function start(): Promise<void> {
   // app; an http(s) link goes to the main process, which asks first; any
   // other link (javascript:, file:, data:, ...) does nothing.
   document.addEventListener('click', (event) => {
+    const inSplit = splitView?.contains(event.target) === true;
     routeLinkClick(event, {
-      // A citation in a debate opens the cited article in the Wiki tab.
+      // In the Both sides view a claim or citation opens the full claim
+      // there; elsewhere a citation opens the cited article in the Wiki tab.
       openPage: (side, page) => {
+        if (inSplit) {
+          void splitView?.openClaimPage(side, page);
+          return;
+        }
         library.selectSection('wiki');
         void library.openPage(side, page);
       },

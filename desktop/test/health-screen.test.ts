@@ -161,12 +161,12 @@ describe('Health tab (renderer, jsdom)', () => {
   it('has a Health tab after Debates, reachable with the arrow keys', async () => {
     const m = mount();
     const tabs = m.$$('.tab-strip [role="tab"]').map((t) => t.id);
-    assert.deepEqual(tabs, ['tab-wiki', 'tab-compile', 'tab-debates', 'tab-health']);
+    assert.deepEqual(tabs, ['tab-overview', 'tab-wiki', 'tab-compile', 'tab-debates', 'tab-health']);
     m.$('#tab-debates')!.dispatchEvent(new m.dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     assert.equal(m.library.section, 'health');
     assert.equal(m.$('#health-tab-panel')!.hidden, false);
     m.$('#tab-health')!.dispatchEvent(new m.dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-    assert.equal(m.library.section, 'wiki');
+    assert.equal(m.library.section, 'overview');
   });
 
   for (const topic of Object.keys(EXPECTED)) {

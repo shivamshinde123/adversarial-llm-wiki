@@ -100,6 +100,8 @@ export interface DebateScreenOptions {
   readonly renderer: WikiRenderer;
   /** `navigator.onLine`; defaults to online. */
   readonly online?: () => boolean;
+  /** Called when a debate step of a topic starts (true) and ends (false), so the Both sides view can follow. */
+  readonly onRunChange?: (topic: string, running: boolean) => void;
 }
 
 function byId<T extends Element>(doc: Document, id: string): T {
@@ -206,12 +208,14 @@ export class DebateScreen {
   #topic: TopicDetail | null = null;
   #keyConfigured = false;
   #online: boolean;
+  readonly #onRunChange: (topic: string, running: boolean) => void;
 
   constructor(options: DebateScreenOptions) {
     this.#doc = options.document;
     this.#api = options.api;
     this.#renderer = options.renderer;
     this.#online = options.online?.() ?? true;
+    this.#onRunChange = options.onRunChange ?? (() => {});
     const doc = this.#doc;
     this.#ui = {
       newDebate: byId<HTMLButtonElement>(doc, 'debate-new'),
@@ -272,9 +276,27 @@ export class DebateScreen {
     this.#renderActions();
   }
 
-  /** Whether a debate step of this topic is running, for tests. */
+  /** Whether a debate step of this topic is running in this tab. */
   isRunning(topic: string): boolean {
     return this.#states.get(topic.toLowerCase())?.running != null;
+  }
+
+  /**
+   * A debate saved elsewhere in the app (the Both sides view): reloads the
+   * list, and shows the new state if this tab has that debate open and idle.
+   */
+  debateSaved(topic: string, debate: DebateView): void {
+    const state = this.#states.get(topic.toLowerCase());
+    if (state === undefined) return;
+    const current = state.current;
+    if (state.running === null && current?.kind === 'saved' && current.debate.debateId === debate.debateId) {
+      state.current = { kind: 'saved', debate, output: null };
+      state.ended = false;
+      state.stages = [];
+      state.result = debate.status === 'complete' ? { text: DEBATE_SCREEN_MESSAGES.complete(debate.maxRounds), tone: 'info' } : null;
+      if (this.#isShown(topic)) this.#render();
+    }
+    void this.loadHistory(topic);
   }
 
   // -- state -------------------------------------------------------------------------
@@ -410,6 +432,7 @@ export class DebateScreen {
     state.stages = startStages();
     state.result = null;
     this.#render();
+    this.#onRunChange(topic.name, true);
     let result: DebateResult | null = null;
     try {
       result = await this.#api.debates.start(topic.name, question);
@@ -417,6 +440,7 @@ export class DebateScreen {
       state.result = { text: DEBATE_SCREEN_MESSAGES.requestFailed, tone: 'error' };
     }
     state.running = null;
+    this.#onRunChange(topic.name, false);
     state.stopping = false;
     state.pendingQuestion = null;
     if (result !== null) {
@@ -459,6 +483,7 @@ export class DebateScreen {
     state.stages = roundStages(current.debate.nextRound);
     state.result = null;
     this.#render();
+    this.#onRunChange(topic.name, true);
     let result: DebateResult | null = null;
     try {
       result = await this.#api.debates.answer(topic.name, debateId, pyStrip(text));
@@ -466,6 +491,7 @@ export class DebateScreen {
       state.result = { text: DEBATE_SCREEN_MESSAGES.requestFailed, tone: 'error' };
     }
     state.running = null;
+    this.#onRunChange(topic.name, false);
     state.stopping = false;
     if (result !== null) {
       if (result.ok) {

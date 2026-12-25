@@ -124,6 +124,35 @@ panel, the rounds, the history and `output.md` all render inert), `test/renderer
 the real bundle, and a citation opening the Wiki tab), `test/wiki-markdown.test.ts` (`renderBody`),
 `test/debate-service.test.ts` and `test/debate-integration.test.ts` (no path or key in events or results).
 
+## Both sides view
+
+The Both sides tab (`src/renderer/split-view.ts`, `src/renderer/split-data.ts`) is the first screen of a
+topic. It adds no IPC channel and no new kind of request: it reads the same `wiki.read` pages and
+`debates.list`/`debates.get` replies as the Wiki and Debates tabs, and sends with the same
+`debates.start`/`debates.answer`/`debates.stop` calls. The text it shows is model output over untrusted
+pages, so:
+
+1. Claim names, claim lines, stances, the heading question, card headlines, the source count and date,
+   the numbered questions, the owner's own echoed answer and every status line are reduced to plain text
+   and written with `textContent`.
+2. The only markdown it renders goes through `WikiRenderer.renderBody`, the sanitizer described above: the
+   one argument sentence in each card that cites a claim, a claim page in the reader (its frontmatter is
+   removed first and shown only as the source list), and the questions when they are not a plain numbered
+   list. `[[wiki-links]]` in a card or in the reader resolve only against that side's page names and open
+   the claim in place; links in the questions resolve to nothing.
+3. A claim page's frontmatter sources become links only when they parse as `http(s)` URLs, and open in the
+   browser only after the confirmation in item 15; anything else is shown as text.
+4. Sending is refused before any request when the OS reports no network, no key is set, or the Debates tab
+   is running a step for the topic, and the screen says which. `stop` and `exit` are never sent as an
+   answer, as in the Debates tab.
+5. The stylesheet loads nothing: no web fonts, `@import` or `url()`, so the CSP is unchanged.
+
+Tests: `test/split-view.test.ts` (scripts, event handlers, `javascript:`/`file:` links, images and markup in
+the question, arguments, assumptions and questions all render inert; the prompt-injection fixture page in the
+reader; no blocked call is made), `test/split-data.test.ts`, `test/design-tokens.test.ts` (no remote
+resources in the stylesheet), `test/renderer-boot.test.ts` (the real bundle opens on this view with a hostile
+debate and a citation opens the claim in place).
+
 ## Health
 
 The Health tab (`src/renderer/health-screen.ts`) shows the helper's `lint.run` result. An issue's text

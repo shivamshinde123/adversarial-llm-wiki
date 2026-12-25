@@ -1,8 +1,9 @@
 /**
  * The topic library: the sidebar of topics, the New topic dialog, the
  * Wiki tab (Pro and Con side by side, or as tabs), and switching between the
- * Wiki tab, the Sources and Compile tab (`compile-screen.ts`), the
- * Debates tab (`debate-screen.ts`) and the Health tab (`health-screen.ts`).
+ * Both sides tab (`split-view.ts`, shown first), the Wiki tab, the Sources
+ * and Compile tab (`compile-screen.ts`), the Debates tab
+ * (`debate-screen.ts`) and the Health tab (`health-screen.ts`).
  *
  * Every value from the helper is written with `textContent` or as an
  * attribute set through the DOM API. The only markup that reaches the page
@@ -54,9 +55,9 @@ export interface LayoutStore {
   setItem(key: string, value: string): void;
 }
 
-export type TopicSection = 'wiki' | 'compile' | 'debates' | 'health';
+export type TopicSection = 'overview' | 'wiki' | 'compile' | 'debates' | 'health';
 
-const SECTIONS: readonly TopicSection[] = Object.freeze(['wiki', 'compile', 'debates', 'health']);
+const SECTIONS: readonly TopicSection[] = Object.freeze(['overview', 'wiki', 'compile', 'debates', 'health']);
 
 export interface LibraryOptions {
   readonly document: Document;
@@ -97,7 +98,7 @@ export class Library {
   #topicRequest = 0;
   #layout: WikiLayout;
   #activeTab: WikiSide = 'pro';
-  #section: TopicSection = 'wiki';
+  #section: TopicSection = 'overview';
   readonly #onTopicShown: (topic: TopicDetail | null) => void;
   readonly #onSectionShown: (section: TopicSection) => void;
   readonly #panes: Record<WikiSide, PaneState> = {
@@ -147,12 +148,14 @@ export class Library {
       dialogCreate: byId<HTMLButtonElement>(doc, 'new-topic-create'),
       dialogCancel: byId<HTMLButtonElement>(doc, 'new-topic-cancel'),
       sectionTab: {
+        overview: byId<HTMLButtonElement>(doc, 'tab-overview'),
         wiki: byId<HTMLButtonElement>(doc, 'tab-wiki'),
         compile: byId<HTMLButtonElement>(doc, 'tab-compile'),
         debates: byId<HTMLButtonElement>(doc, 'tab-debates'),
         health: byId<HTMLButtonElement>(doc, 'tab-health'),
       },
       sectionPanel: {
+        overview: byId<HTMLElement>(doc, 'overview-tab-panel'),
         wiki: byId<HTMLElement>(doc, 'wiki-tab-panel'),
         compile: byId<HTMLElement>(doc, 'compile-tab-panel'),
         debates: byId<HTMLElement>(doc, 'debates-tab-panel'),
@@ -555,7 +558,7 @@ export class Library {
     this.#applyLayout();
   }
 
-  /** Shows the Wiki, the Sources and Compile, the Debates or the Health tab of the open topic. */
+  /** Shows the Both sides, Wiki, Sources and Compile, Debates or Health tab of the open topic. */
   selectSection(section: TopicSection): void {
     this.#section = section;
     this.#applySection();

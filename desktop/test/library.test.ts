@@ -295,13 +295,19 @@ describe('topic library (renderer, jsdom)', () => {
     assert.ok($('.topic-item[data-topic="Space Policy"][aria-current="true"]'));
   });
 
-  it('switches between the Wiki and the Sources and Compile tabs and tells the tab which topic is open', async () => {
+  it('switches between the Both sides, Wiki and Sources and Compile tabs and tells the tab which topic is open', async () => {
     const shown: Array<string | null> = [];
     const { library, $, click, calls } = mount({}, new Map(), shown);
     await library.reload();
     await library.openTopic('remote-work');
     await settle();
+    // A topic opens on the Both sides view.
+    assert.equal(library.section, 'overview');
+    assert.equal($('#overview-tab-panel')!.hidden, false);
+    assert.equal($('#wiki-tab-panel')!.hidden, true);
+    click($('#tab-wiki'));
     assert.equal(library.section, 'wiki');
+    assert.equal($('#overview-tab-panel')!.hidden, true);
     assert.equal($('#compile-tab-panel')!.hidden, true);
     click($('#tab-compile'));
     assert.equal(library.section, 'compile');
@@ -315,13 +321,17 @@ describe('topic library (renderer, jsdom)', () => {
     assert.equal(library.section, 'debates');
     assert.equal($('#debates-tab-panel')!.hidden, false);
     assert.equal($('#compile-tab-panel')!.hidden, true);
-    // Arrow keys move through the four tabs and wrap around.
+    // Arrow keys move through the five tabs and wrap around.
     const key = (target: Element, k: string) => target.dispatchEvent(new (target.ownerDocument.defaultView!.KeyboardEvent)('keydown', { key: k, bubbles: true }));
     key($('#tab-debates')!, 'ArrowRight');
     assert.equal(library.section, 'health');
     key($('#tab-health')!, 'ArrowRight');
+    assert.equal(library.section, 'overview');
+    key($('#tab-overview')!, 'ArrowRight');
     assert.equal(library.section, 'wiki');
     key($('#tab-wiki')!, 'ArrowLeft');
+    assert.equal(library.section, 'overview');
+    key($('#tab-overview')!, 'ArrowLeft');
     assert.equal(library.section, 'health');
     key($('#tab-health')!, 'ArrowLeft');
     assert.equal(library.section, 'debates');

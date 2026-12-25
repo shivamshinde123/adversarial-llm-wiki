@@ -13,9 +13,12 @@
   </head>
   <body>
     <header class="topbar">
-      <h1 id="app-title">Adversarial Wiki</h1>
+      <p class="brand" id="app-title">Adversarial Wiki</p>
       <p class="status" id="status" role="status">Starting…</p>
-      <button id="open-settings" type="button" hidden>Settings</button>
+      <nav class="topbar-actions" aria-label="App">
+        <button id="header-rebuild" type="button" hidden>Rebuild</button>
+        <button id="open-settings" type="button" hidden>Settings</button>
+      </nav>
     </header>
 
     <div class="library" id="home-view" hidden>
@@ -46,7 +49,8 @@
             <span class="hint" id="topic-compiled"></span>
           </div>
           <div class="tab-strip" role="tablist" aria-label="Topic sections">
-            <button type="button" role="tab" id="tab-wiki" aria-selected="true" aria-controls="wiki-tab-panel">Wiki</button>
+            <button type="button" role="tab" id="tab-overview" aria-selected="true" aria-controls="overview-tab-panel">Both sides</button>
+            <button type="button" role="tab" id="tab-wiki" aria-selected="false" aria-controls="wiki-tab-panel" tabindex="-1">Wiki</button>
             <button type="button" role="tab" id="tab-compile" aria-selected="false" aria-controls="compile-tab-panel" tabindex="-1">
               Sources and Compile
             </button>
@@ -57,7 +61,87 @@
               Health
             </button>
           </div>
-          <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki">
+          <div id="overview-tab-panel" role="tabpanel" aria-labelledby="tab-overview">
+            <div class="split" id="split-view">
+              <h1 class="split-question" id="split-question"></h1>
+              <p class="message split-status" id="split-status" role="status"></p>
+              <div class="halves" id="split-halves">
+                <section class="half" id="half-pro" data-side="pro" data-expanded="false" aria-labelledby="half-title-pro">
+                  <div class="half-head">
+                    <h2 class="half-title" id="half-title-pro">Side A, for</h2>
+                    <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
+                  </div>
+                  <p class="stance" id="stance-pro"></p>
+                  <p class="message" id="half-status-pro" role="status"></p>
+                  <div class="half-empty" id="half-empty-pro" hidden>
+                    <p id="half-empty-text-pro"></p>
+                    <button type="button" class="primary" id="half-build-pro">Add sources and build</button>
+                  </div>
+                  <ul class="claims" id="claims-pro" aria-label="Side A claims"></ul>
+                  <article class="assumption-card" id="card-pro" aria-labelledby="card-title-pro">
+                    <p class="card-eyebrow" id="card-eyebrow-pro"></p>
+                    <h3 class="assumption-headline" id="card-title-pro"></h3>
+                    <div class="assumption-argument" id="card-text-pro"></div>
+                  </article>
+                  <p class="half-meta" id="meta-pro"></p>
+                </section>
+                <section class="half" id="half-con" data-side="con" data-expanded="false" aria-labelledby="half-title-con">
+                  <div class="half-head">
+                    <h2 class="half-title" id="half-title-con">Side B, against</h2>
+                    <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
+                  </div>
+                  <p class="stance" id="stance-con"></p>
+                  <p class="message" id="half-status-con" role="status"></p>
+                  <div class="half-empty" id="half-empty-con" hidden>
+                    <p id="half-empty-text-con"></p>
+                    <button type="button" class="primary" id="half-build-con">Add sources and build</button>
+                  </div>
+                  <ul class="claims" id="claims-con" aria-label="Side B claims"></ul>
+                  <article class="assumption-card" id="card-con" aria-labelledby="card-title-con">
+                    <p class="card-eyebrow" id="card-eyebrow-con"></p>
+                    <h3 class="assumption-headline" id="card-title-con"></h3>
+                    <div class="assumption-argument" id="card-text-con"></div>
+                  </article>
+                  <p class="half-meta" id="meta-con"></p>
+                </section>
+              </div>
+              <div class="split-footer" id="split-footer">
+                <section class="footer-questions" aria-labelledby="questions-title">
+                  <h2 id="questions-title"></h2>
+                  <ol id="questions-list"></ol>
+                  <div class="markdown" id="questions-markdown" hidden></div>
+                  <p id="questions-note"></p>
+                  <button type="button" class="primary" id="footer-build" hidden>Add sources and build</button>
+                </section>
+                <form class="answer-form" id="answer-form" novalidate>
+                  <label for="answer-input" id="answer-label">Answer, or ask either side anything</label>
+                  <p class="echo" id="answer-echo" hidden></p>
+                  <div class="answer-row">
+                    <input id="answer-input" class="answer-input" type="text" maxlength="20000" autocomplete="off" spellcheck="true" aria-describedby="answer-hint" />
+                    <button type="submit" id="answer-send" class="send-button">Send</button>
+                    <button type="button" id="answer-stop" class="pill-toggle" hidden>Stop</button>
+                  </div>
+                  <p class="answer-hint" id="answer-hint"></p>
+                  <p class="message" id="answer-progress" role="status" aria-live="polite"></p>
+                  <p class="message" id="answer-error" role="alert"></p>
+                </form>
+              </div>
+            </div>
+            <section class="claim-reader" id="claim-reader" data-side="pro" aria-labelledby="reader-title" hidden>
+              <div class="reader-bar">
+                <button type="button" class="pill-toggle" id="reader-back">Back</button>
+                <span class="reader-side" id="reader-side"></span>
+              </div>
+              <h2 class="reader-title" id="reader-title" tabindex="-1"></h2>
+              <p class="message" id="reader-status" role="status"></p>
+              <div class="markdown reader-body" id="reader-content"></div>
+              <div class="wiki-sources" id="reader-sources" hidden>
+                <h3>Sources</h3>
+                <ul id="reader-sources-list"></ul>
+              </div>
+            </section>
+          </div>
+          <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki" hidden>
             <div class="wiki-toolbar">
               <div class="side-tabs" id="wiki-side-tabs" role="tablist" aria-label="Wiki side" hidden>
                 <button type="button" role="tab" id="wiki-tab-pro" aria-controls="wiki-pane-pro">Pro</button>
