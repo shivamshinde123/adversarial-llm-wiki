@@ -29,6 +29,14 @@ import {
   type WorkspaceChoiceResult,
 } from '../shared/settings-contract.ts';
 import { parseCreateTopicArgs, parseReadPageArgs, parseTopicArgs } from '../shared/topics-contract.ts';
+import {
+  parseAddSourcesArgs,
+  parseCancelCompileArgs,
+  parseChooseSourcesArgs,
+  parseRemoveSourceArgs,
+  parseStartCompileArgs,
+} from '../shared/compile-contract.ts';
+import type { CompileHandlers } from './compile-service.ts';
 import { isTrustedIpcSender, type IpcSenderInfo } from './policy.ts';
 import type { TopicsHandlers } from './topics-service.ts';
 
@@ -77,6 +85,7 @@ export interface IpcDependencies {
   readonly openLogs: () => Promise<boolean>;
   readonly settings: SettingsHandlers;
   readonly topics: TopicsHandlers;
+  readonly compile: CompileHandlers;
   /** WebContents IDs of windows the shell created for the bundled renderer. */
   readonly trustedWebContentsIds: ReadonlySet<number>;
   readonly onRejected?: (channel: IpcChannel, reason: string) => void;
@@ -181,6 +190,38 @@ export function createIpcHandlers(deps: IpcDependencies): ReadonlyMap<IpcChannel
       }),
     ],
     [IPC_CHANNELS.topicsLint, guard(IPC_CHANNELS.topicsLint, (args) => deps.topics.lint(parseTopicArgs(args)))],
+    [
+      IPC_CHANNELS.sourcesAdd,
+      guard(IPC_CHANNELS.sourcesAdd, (args) => {
+        const { topic, side, paths } = parseAddSourcesArgs(args);
+        return deps.compile.addSources(topic, side, paths);
+      }),
+    ],
+    [
+      IPC_CHANNELS.sourcesChoose,
+      guard(IPC_CHANNELS.sourcesChoose, (args) => {
+        const { topic, side } = parseChooseSourcesArgs(args);
+        return deps.compile.chooseSources(topic, side);
+      }),
+    ],
+    [
+      IPC_CHANNELS.sourcesRemove,
+      guard(IPC_CHANNELS.sourcesRemove, (args) => {
+        const { topic, side, filename } = parseRemoveSourceArgs(args);
+        return deps.compile.removeSource(topic, side, filename);
+      }),
+    ],
+    [
+      IPC_CHANNELS.compileStart,
+      guard(IPC_CHANNELS.compileStart, (args) => {
+        const { topic, request } = parseStartCompileArgs(args);
+        return deps.compile.start(topic, request);
+      }),
+    ],
+    [
+      IPC_CHANNELS.compileCancel,
+      guard(IPC_CHANNELS.compileCancel, (args) => deps.compile.cancel(parseCancelCompileArgs(args))),
+    ],
   ]);
 }
 

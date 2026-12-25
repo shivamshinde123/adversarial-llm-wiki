@@ -58,7 +58,7 @@ function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) 
         if (fresh) return { found: true, topic: { ...fresh, sides: { pro: { compiled: false, pages: [] }, con: { compiled: false, pages: [] } } } };
         if (!readdirSync(TOPICS).includes(name)) return { found: false };
         const s = summary(name);
-        const side = (sd: WikiSide) => ({ compiled: s.compiled[sd], pages: pagesOf(path.join(TOPICS, name, 'wiki', sd)) });
+        const side = (sd: WikiSide) => ({ compiled: s.compiled[sd], pages: pagesOf(path.join(TOPICS, name, 'wiki', sd)), sources: [] });
         return { found: true, topic: { ...s, sides: { pro: side('pro'), con: side('con') } } satisfies TopicDetail };
       }
       case IPC_CHANNELS.topicsReadPage: {
@@ -94,7 +94,7 @@ function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) 
   return { calls, invoke };
 }
 
-function mount(options: Parameters<typeof fixtureInvoke>[0] = {}, storage: Map<string, string> = new Map()) {
+function mount(options: Parameters<typeof fixtureInvoke>[0] = {}, storage: Map<string, string> = new Map(), shown: Array<string | null> = []) {
   const dom = new JSDOM(HTML, { url: 'app://wiki/index.html' });
   const doc = dom.window.document;
   doc.getElementById('home-view')!.hidden = false;
@@ -106,6 +106,7 @@ function mount(options: Parameters<typeof fixtureInvoke>[0] = {}, storage: Map<s
     api,
     renderer: createWikiRenderer(dom.window as never),
     storage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => void storage.set(k, v) },
+    onTopicShown: (topic) => void shown.push(topic?.name ?? null),
   });
   doc.addEventListener('click', (event) => {
     routeLinkClick(event, { openPage: (side, page) => void library.openPage(side, page), openExternal: (url) => opened.push(url) });
@@ -291,6 +292,32 @@ describe('topic library (renderer, jsdom)', () => {
     assert.deepEqual(createCall?.[1], ['Space Policy', 'auto']);
     assert.equal(library.selectedTopic, 'Space Policy');
     assert.ok($('.topic-item[data-topic="Space Policy"][aria-current="true"]'));
+  });
+
+  it('switches between the Wiki and the Sources and Compile tabs and tells the tab which topic is open', async () => {
+    const shown: Array<string | null> = [];
+    const { library, $, click, calls } = mount({}, new Map(), shown);
+    await library.reload();
+    await library.openTopic('remote-work');
+    await settle();
+    assert.equal(library.section, 'wiki');
+    assert.equal($('#compile-tab-panel')!.hidden, true);
+    click($('#tab-compile'));
+    assert.equal(library.section, 'compile');
+    assert.equal($('#compile-tab-panel')!.hidden, false);
+    assert.equal($('#wiki-tab-panel')!.hidden, true);
+    assert.equal($('#tab-compile')!.getAttribute('aria-selected'), 'true');
+    assert.equal($('#tab-wiki')!.tabIndex, -1);
+    // null while the topic loads, then the topic.
+    assert.deepEqual(shown, [null, 'remote-work']);
+
+    // Refreshing after a source change reloads only the topic's details, not its pages.
+    const before = calls.filter(([channel]) => channel === IPC_CHANNELS.topicsReadPage).length;
+    await library.refreshTopic('remote-work');
+    assert.deepEqual(shown, [null, 'remote-work', 'remote-work']);
+    assert.equal(calls.filter(([channel]) => channel === IPC_CHANNELS.topicsReadPage).length, before);
+    await library.refreshTopic('another-topic');
+    assert.equal(shown.length, 3, 'only the open topic is refreshed');
   });
 
   it('switches between side-by-side and tabs and remembers the choice', async () => {

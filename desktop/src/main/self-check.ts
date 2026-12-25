@@ -72,24 +72,45 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
         shell: Object.keys(window.wiki.shell),
         settings: Object.keys(window.wiki.settings),
         topics: Object.keys(window.wiki.topics),
+        sources: Object.keys(window.wiki.sources),
+        compile: Object.keys(window.wiki.compile),
         frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell)
-          && Object.isFrozen(window.wiki.settings) && Object.isFrozen(window.wiki.topics),
+          && Object.isFrozen(window.wiki.settings) && Object.isFrozen(window.wiki.topics)
+          && Object.isFrozen(window.wiki.sources) && Object.isFrozen(window.wiki.compile),
         electron: typeof window.electron, ipcRenderer: typeof window.ipcRenderer
       })`,
     );
     const pass =
       JSON.stringify(shape) ===
       JSON.stringify({
-        top: ['app', 'shell', 'settings', 'topics'],
+        top: ['app', 'shell', 'settings', 'topics', 'sources', 'compile'],
         app: ['getInfo', 'openLogs'],
         shell: ['openExternal'],
         settings: ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel'],
         topics: ['list', 'get', 'create', 'readPage', 'lint'],
+        sources: ['add', 'choose', 'remove'],
+        compile: ['start', 'cancel', 'onEvent'],
         frozen: true,
         electron: 'undefined',
         ipcRenderer: 'undefined',
       });
     record('only window.wiki API exposed', pass, shape);
+  });
+
+  await attempt('a file made by script has no path to add', async () => {
+    // webUtils.getPathForFile gives '' for a File the OS did not provide, so
+    // the page cannot make the main process read a path of its choosing.
+    const result = await evaluate<Record<string, unknown>>(
+      window,
+      "window.wiki.sources.add('self-check', 'pro', [new File(['x'], 'C:\\\\Windows\\\\win.ini')])",
+    );
+    const rejected = Array.isArray(result['rejected']) ? (result['rejected'] as Array<Record<string, unknown>>) : [];
+    record(
+      'a file made by script has no path to add',
+      result['found'] === true && Array.isArray(result['added']) && (result['added'] as unknown[]).length === 0
+        && rejected.length === 1 && rejected[0]?.['reason'] === 'not_a_file',
+      result,
+    );
   });
 
   await attempt('trusted IPC round trip', async () => {

@@ -1158,6 +1158,8 @@ def _compile_manual(topic: str, topic_dir: Path, reporter: EventReporter, cancel
         if sources[side]:
             reporter.stage("compile", f"Compiling wiki from {len(sources[side])} source(s)...", side=side)
             compile_wiki(topic, side, sources[side], topic_dir, reporter=reporter, cancel=cancel)
+            # As in auto mode: the side's new wiki has replaced the old one.
+            reporter.stage("done", "Done.", side=side)
             sides[side] = "compiled"
         else:
             reporter.warning("no source files found; skipping this side.", side=side)

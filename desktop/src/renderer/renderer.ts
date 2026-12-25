@@ -3,7 +3,8 @@
  * process only through `window.wiki`.
  *
  * Screens: the first-run flow (workspace, then an optional key), the topic
- * library (`library.ts`: sidebar, New topic dialog, Wiki tab) and Settings.
+ * library (`library.ts`: sidebar, New topic dialog, Wiki tab), the Sources
+ * and Compile tab (`compile-screen.ts`) and Settings.
  * Every dynamic value is written with `textContent`, never as HTML; wiki
  * markdown reaches the page only as the sanitized fragment from
  * `wiki-markdown.ts`.
@@ -14,6 +15,7 @@
  */
 import { normalizeApiKey, normalizeModel, type KeyTestResult, type SettingsView } from '../shared/settings-contract.ts';
 import type { WikiApi } from '../shared/renderer-api.ts';
+import { CompileScreen } from './compile-screen.ts';
 import { Library, type LayoutStore } from './library.ts';
 import { createWikiRenderer, routeLinkClick } from './wiki-markdown.ts';
 
@@ -87,12 +89,27 @@ function layoutStore(): LayoutStore | null {
   }
 }
 
+// The Sources and Compile tab follows whichever topic the library shows.
+let compileScreen: CompileScreen | null = null;
+
 const library = new Library({
   document,
   api: window.wiki,
   renderer: createWikiRenderer(window),
   storage: layoutStore(),
+  onTopicShown: (topic) => compileScreen?.show(topic),
 });
+
+compileScreen = new CompileScreen({
+  document,
+  api: window.wiki,
+  online: () => navigator.onLine,
+  // A finished compile changes the wikis, the mode and the sidebar: reload all of it.
+  onCompiled: () => library.reload(),
+  onSourcesChanged: (topic) => library.refreshTopic(topic),
+});
+window.addEventListener('online', () => compileScreen?.setOnline(true));
+window.addEventListener('offline', () => compileScreen?.setOnline(false));
 
 function show(view: View): void {
   ui.home.hidden = view !== 'home';
@@ -128,6 +145,7 @@ function render(): void {
   const settings = current;
   if (settings === null) return;
   ui.homeKeyNotice.hidden = settings.apiKey.configured;
+  compileScreen?.setKeyConfigured(settings.apiKey.configured);
   ui.firstRunDefaultPath.textContent = settings.workspace.defaultPath;
   showWarning(ui.firstRunStorageWarning, settings);
   showWarning(ui.storageWarning, settings);

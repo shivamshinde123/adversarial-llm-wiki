@@ -6,7 +6,7 @@
  */
 
 /** Bumped whenever a channel, argument or result shape changes. */
-export const IPC_CONTRACT_VERSION = 3;
+export const IPC_CONTRACT_VERSION = 4;
 
 export const IPC_CHANNELS = Object.freeze({
   appGetInfo: 'app:get-info',
@@ -23,7 +23,23 @@ export const IPC_CHANNELS = Object.freeze({
   topicsCreate: 'topics:create',
   topicsReadPage: 'topics:read-page',
   topicsLint: 'topics:lint',
+  sourcesAdd: 'sources:add',
+  sourcesChoose: 'sources:choose',
+  sourcesRemove: 'sources:remove',
+  compileStart: 'compile:start',
+  compileCancel: 'compile:cancel',
 } as const);
+
+/**
+ * Channels the main process sends on (`webContents.send`) and the preload
+ * listens to. The page never sees them: it registers a listener through
+ * `window.wiki`, and the preload checks every payload first.
+ */
+export const IPC_EVENT_CHANNELS = Object.freeze({
+  compileEvent: 'compile:event',
+} as const);
+
+export type IpcEventChannel = (typeof IPC_EVENT_CHANNELS)[keyof typeof IPC_EVENT_CHANNELS];
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];
 

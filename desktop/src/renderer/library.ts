@@ -1,6 +1,7 @@
 /**
- * The topic library: the sidebar of topics, the New topic dialog and the
- * Wiki tab (Pro and Con side by side, or as tabs).
+ * The topic library: the sidebar of topics, the New topic dialog, the
+ * Wiki tab (Pro and Con side by side, or as tabs), and switching between the
+ * Wiki tab and the Sources and Compile tab (`compile-screen.ts`).
  *
  * Every value from the helper is written with `textContent` or as an
  * attribute set through the DOM API. The only markup that reaches the page
@@ -52,11 +53,15 @@ export interface LayoutStore {
   setItem(key: string, value: string): void;
 }
 
+export type TopicSection = 'wiki' | 'compile';
+
 export interface LibraryOptions {
   readonly document: Document;
   readonly api: WikiApi;
   readonly renderer: WikiRenderer;
   readonly storage?: LayoutStore | null;
+  /** Called with each topic the view shows (null when none), so the Sources and Compile tab can follow it. */
+  readonly onTopicShown?: (topic: TopicDetail | null) => void;
 }
 
 interface PaneState {
@@ -87,6 +92,8 @@ export class Library {
   #topicRequest = 0;
   #layout: WikiLayout;
   #activeTab: WikiSide = 'pro';
+  #section: TopicSection = 'wiki';
+  readonly #onTopicShown: (topic: TopicDetail | null) => void;
   readonly #panes: Record<WikiSide, PaneState> = {
     pro: { request: 0, page: null, logLoaded: false },
     con: { request: 0, page: null, logLoaded: false },
@@ -97,6 +104,7 @@ export class Library {
     this.#api = options.api;
     this.#renderer = options.renderer;
     this.#storage = options.storage ?? null;
+    this.#onTopicShown = options.onTopicShown ?? (() => {});
     const doc = this.#doc;
     const pane = (side: WikiSide) => ({
       root: byId<HTMLElement>(doc, `wiki-pane-${side}`),
@@ -131,11 +139,18 @@ export class Library {
       dialogMessage: byId<HTMLElement>(doc, 'new-topic-message'),
       dialogCreate: byId<HTMLButtonElement>(doc, 'new-topic-create'),
       dialogCancel: byId<HTMLButtonElement>(doc, 'new-topic-cancel'),
+      sectionTab: { wiki: byId<HTMLButtonElement>(doc, 'tab-wiki'), compile: byId<HTMLButtonElement>(doc, 'tab-compile') },
+      sectionPanel: { wiki: byId<HTMLElement>(doc, 'wiki-tab-panel'), compile: byId<HTMLElement>(doc, 'compile-tab-panel') },
     };
     const stored = this.#storage?.getItem(LAYOUT_KEY);
     this.#layout = stored === 'split' || stored === 'tabs' ? stored : DEFAULT_LAYOUT;
     this.#wire();
     this.#applyLayout();
+    this.#applySection();
+  }
+
+  get section(): TopicSection {
+    return this.#section;
   }
 
   get layout(): WikiLayout {
@@ -318,13 +333,43 @@ export class Library {
     ui.topicTitle.textContent = topic.name;
     ui.topicMode.replaceChildren(this.#modeBadge(topic.mode));
     ui.topicCompiled.textContent = compiledLabel(topic.lastCompiled);
+    this.#onTopicShown(topic);
     await Promise.all(WIKI_SIDES.map((side) => this.#openSide(side)));
+  }
+
+  /**
+   * Reloads the open topic's details (its mode and source files) without
+   * reopening its wikis. Used after sources are added or removed.
+   */
+  async refreshTopic(name: string): Promise<void> {
+    if (this.#selected !== name || this.#detail === null) return;
+    const request = this.#topicRequest;
+    let result;
+    try {
+      result = await this.#api.topics.get(name);
+    } catch {
+      return; // The tab keeps showing what it had.
+    }
+    if (request !== this.#topicRequest || this.#selected !== name) return;
+    if (!result.found) {
+      this.#detail = null;
+      this.#showTopicMessage(LIBRARY_MESSAGES.topicGone, 'error');
+      return;
+    }
+    const previous = this.#detail;
+    // Pages are unchanged by a source edit; keep the ones the panes were opened with.
+    this.#detail = previous === null ? result.topic : { ...result.topic, sides: { pro: { ...result.topic.sides.pro, pages: previous.sides.pro.pages }, con: { ...result.topic.sides.con, pages: previous.sides.con.pages } } };
+    this.#ui.topicMode.replaceChildren(this.#modeBadge(result.topic.mode));
+    const item = this.#itemFor(name)?.querySelector('.badge');
+    item?.replaceWith(this.#modeBadge(result.topic.mode));
+    this.#onTopicShown(this.#detail);
   }
 
   #showTopicMessage(text: string, tone: 'info' | 'error' = 'info'): void {
     this.#ui.topicDetail.hidden = true;
     this.#ui.topicEmpty.hidden = false;
     this.#say(this.#ui.topicEmpty, text, tone);
+    this.#onTopicShown(null);
   }
 
   async #openSide(side: WikiSide): Promise<void> {
@@ -486,6 +531,21 @@ export class Library {
     this.#applyLayout();
   }
 
+  /** Shows the Wiki tab or the Sources and Compile tab of the open topic. */
+  selectSection(section: TopicSection): void {
+    this.#section = section;
+    this.#applySection();
+  }
+
+  #applySection(): void {
+    for (const section of ['wiki', 'compile'] as const) {
+      const active = section === this.#section;
+      this.#ui.sectionTab[section].setAttribute('aria-selected', String(active));
+      this.#ui.sectionTab[section].tabIndex = active ? 0 : -1;
+      this.#ui.sectionPanel[section].hidden = !active;
+    }
+  }
+
   #applyLayout(): void {
     const ui = this.#ui;
     const tabs = this.#layout === 'tabs';
@@ -570,6 +630,16 @@ export class Library {
     ui.refresh.addEventListener('click', () => void this.reload());
     ui.topicsRetry.addEventListener('click', () => void this.reload());
     ui.newTopic.addEventListener('click', () => this.openNewTopicDialog());
+    for (const section of ['wiki', 'compile'] as const) {
+      const tab = ui.sectionTab[section];
+      tab.addEventListener('click', () => this.selectSection(section));
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const other: TopicSection = section === 'wiki' ? 'compile' : 'wiki';
+        this.selectSection(other);
+        ui.sectionTab[other].focus();
+      });
+    }
     ui.layoutSplit.addEventListener('click', () => this.setLayout('split'));
     ui.layoutTabs.addEventListener('click', () => this.setLayout('tabs'));
     for (const side of WIKI_SIDES) {

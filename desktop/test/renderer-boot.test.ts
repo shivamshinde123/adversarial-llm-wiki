@@ -124,5 +124,16 @@ describe('renderer bundle boots in a page', () => {
     assert.equal(win.location.href, 'app://wiki/index.html');
     assert.equal(win['__pwned'], undefined);
     assert.equal(doc.querySelectorAll('#wiki-panes script, #wiki-panes img').length, 0);
+
+    // The Sources and Compile tab follows the open topic; with no key, Compile is off and says why.
+    click(doc.getElementById('tab-compile'));
+    assert.equal(doc.getElementById('compile-tab-panel')!.hidden, false);
+    assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, true);
+    assert.equal(doc.getElementById('compile-manual')!.hidden, false);
+    assert.equal((doc.getElementById('compile-start') as HTMLButtonElement).disabled, true);
+    assert.match(doc.getElementById('compile-blocked')!.textContent ?? '', /No API key is set/);
+    click(doc.getElementById('tab-wiki'));
+    assert.equal(doc.getElementById('wiki-tab-panel')!.hidden, false);
+    assert.deepEqual(errors, []);
   });
 });

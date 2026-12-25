@@ -5,9 +5,10 @@
  * folder opens as it is, with no migration.
  *
  * Every helper reply is checked with the shared parsers before it reaches the
- * renderer, and the renderer gets only what the library shows: no
- * filesystem paths, no source file sizes, no helper error text except the
- * core's own messages for a rejected or duplicate topic name. Every other
+ * renderer, and the renderer gets only what the library and the Sources and
+ * Compile tab show (page names, source file names and sizes): no filesystem
+ * paths, no helper error text except the core's own messages for a rejected
+ * or duplicate topic name. Every other
  * failure is thrown, and the IPC layer turns it into one generic error.
  *
  * Electron-free: `main.ts` passes in the helper.

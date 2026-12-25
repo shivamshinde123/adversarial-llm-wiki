@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { IPC_CHANNELS, IpcValidationError, type IpcChannel } from '../src/shared/ipc-contract.ts';
+import { IPC_CHANNELS, IPC_EVENT_CHANNELS, IpcValidationError, type IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi } from '../src/shared/renderer-api.ts';
 import { DEFAULT_MODEL } from '../src/shared/settings-contract.ts';
 
@@ -27,14 +27,16 @@ function recorder(reply: unknown) {
 describe('window.wiki API', () => {
   it('is a minimal, deeply frozen object', () => {
     const api = createRendererApi(recorder(null).invoke);
-    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings', 'topics']);
+    assert.deepEqual(Object.keys(api), ['app', 'shell', 'settings', 'topics', 'sources', 'compile']);
     assert.deepEqual(Object.keys(api.app), ['getInfo', 'openLogs']);
     assert.deepEqual(Object.keys(api.shell), ['openExternal']);
     assert.deepEqual(Object.keys(api.settings), ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel']);
     assert.deepEqual(Object.keys(api.topics), ['list', 'get', 'create', 'readPage', 'lint']);
+    assert.deepEqual(Object.keys(api.sources), ['add', 'choose', 'remove']);
+    assert.deepEqual(Object.keys(api.compile), ['start', 'cancel', 'onEvent']);
     assert.equal(
       Object.isFrozen(api) && Object.isFrozen(api.app) && Object.isFrozen(api.shell) && Object.isFrozen(api.settings) &&
-        Object.isFrozen(api.topics),
+        Object.isFrozen(api.topics) && Object.isFrozen(api.sources) && Object.isFrozen(api.compile),
       true,
     );
   });
@@ -188,5 +190,82 @@ describe('window.wiki.topics', () => {
     const reply = { created: false, reason: 'invalid_name', message: 'topic must not be empty' };
     const result = await createRendererApi(recorder(reply).invoke).topics.create('', 'manual');
     assert.deepEqual(result, reply);
+  });
+});
+
+describe('window.wiki.sources and window.wiki.compile', () => {
+  const fakeFile = (name: string) => ({ name }) as unknown as File;
+
+  it('sends only the paths the preload resolved, and refuses files with none', async () => {
+    const rec = recorder({ found: true, added: [{ filename: 'a.md', size: 3 }], rejected: [{ name: 'dir', reason: 'directory' }] });
+    const paths: Record<string, string> = { 'a.md': 'C:\\Users\\owner\\a.md', dir: 'C:\\Users\\owner\\dir' };
+    const api = createRendererApi(rec.invoke, { pathForFile: (file) => paths[file.name] ?? '' });
+    const result = await api.sources.add('remote-work', 'pro', [fakeFile('a.md'), fakeFile('made-by-script.md'), fakeFile('dir')]);
+    assert.deepEqual(rec.calls, [
+      { channel: IPC_CHANNELS.sourcesAdd, args: ['remote-work', 'pro', ['C:\\Users\\owner\\a.md', 'C:\\Users\\owner\\dir']] },
+    ]);
+    assert.deepEqual(result, {
+      found: true,
+      added: [{ filename: 'a.md', size: 3 }],
+      rejected: [{ name: 'made-by-script.md', reason: 'not_a_file' }, { name: 'dir', reason: 'directory' }],
+    });
+  });
+
+  it('sends nothing when no file has a path, or when too many are dropped', async () => {
+    const rec = recorder(null);
+    const api = createRendererApi(rec.invoke, {
+      pathForFile: () => {
+        throw new TypeError('not a File');
+      },
+    });
+    const none = await api.sources.add('remote-work', 'pro', [fakeFile('x.md')]);
+    assert.deepEqual(none, { found: true, added: [], rejected: [{ name: 'x.md', reason: 'not_a_file' }] });
+    const many = await api.sources.add('remote-work', 'pro', Array.from({ length: 101 }, (_, i) => fakeFile(`${i}.md`)));
+    assert.equal(many.found && many.rejected[0]?.reason, 'too_many');
+    await assert.rejects(api.sources.add('remote-work', 'pro', []), IpcValidationError);
+    await assert.rejects(api.sources.add('../x', 'pro', [fakeFile('a.md')]), IpcValidationError);
+    assert.deepEqual(rec.calls, []);
+  });
+
+  it('remove, choose, start and cancel check their arguments and use one channel each', async () => {
+    const rec = recorder({ found: true, removed: true });
+    const api = createRendererApi(rec.invoke);
+    await api.sources.remove('remote-work', 'con', 'links.url');
+    await assert.rejects(api.sources.remove('remote-work', 'con', '../links.url'), IpcValidationError);
+    await assert.rejects(api.compile.start('remote-work', { mode: 'manual', proStance: 'x', conStance: null }), IpcValidationError);
+    assert.deepEqual(rec.calls, [{ channel: IPC_CHANNELS.sourcesRemove, args: ['remote-work', 'con', 'links.url'] }]);
+
+    const start = recorder({ ok: false, reason: 'missing_key', message: 'No API key is set.', replaced: [], sides: null });
+    const result = await createRendererApi(start.invoke).compile.start('remote-work', { mode: 'auto', proStance: ' a ', conStance: null });
+    assert.deepEqual(start.calls, [{ channel: IPC_CHANNELS.compileStart, args: ['remote-work', { mode: 'auto', proStance: 'a', conStance: null }] }]);
+    assert.equal(result.ok, false);
+
+    const cancel = recorder({ cancelling: true });
+    assert.deepEqual(await createRendererApi(cancel.invoke).compile.cancel('remote-work'), { cancelling: true });
+    assert.deepEqual(cancel.calls, [{ channel: IPC_CHANNELS.compileCancel, args: ['remote-work'] }]);
+  });
+
+  it('onEvent passes on checked events only, and unsubscribes', () => {
+    const handlers: Array<(payload: unknown) => void> = [];
+    let unsubscribed = 0;
+    const api = createRendererApi(recorder(null).invoke, {
+      subscribe: (channel, handler) => {
+        assert.equal(channel, IPC_EVENT_CHANNELS.compileEvent);
+        handlers.push(handler);
+        return () => void (unsubscribed += 1);
+      },
+    });
+    const seen: unknown[] = [];
+    const stop = api.compile.onEvent((event) => seen.push(event));
+    handlers[0]!({ topic: 't', kind: 'stage', side: 'pro', name: 'compile', message: 'Compiling wiki from 1 source(s)...' });
+    handlers[0]!({ topic: 't', kind: 'eval', side: null });
+    handlers[0]!('not an object');
+    assert.equal(seen.length, 1);
+    stop();
+    stop();
+    handlers[0]!({ topic: 't', kind: 'log', message: 'late' });
+    assert.equal(seen.length, 1);
+    assert.equal(unsubscribed, 1);
+    assert.throws(() => api.compile.onEvent('nope' as never), IpcValidationError);
   });
 });
