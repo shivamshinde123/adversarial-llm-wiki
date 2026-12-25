@@ -61,7 +61,7 @@ export const LIBRARY_MESSAGES = Object.freeze({
   startAuto: 'Start research',
   startManual: 'Create and add files',
   explainAuto:
-    'The app searches the web for each side and builds two wikis from what it reads. Leave the sides empty to argue for and against the name.',
+    'The app searches the web for each side and builds two wikis from what it reads, using model calls on your OpenRouter key. Building starts as soon as you press Start research. Leave the sides empty to argue for and against the name.',
   explainManual: 'You add files for each side next, then build the two wikis from them.',
   notBuilt: 'Not built yet',
   building: 'Building now',
