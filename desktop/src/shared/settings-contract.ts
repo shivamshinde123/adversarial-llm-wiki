@@ -9,17 +9,36 @@
  */
 import { IpcValidationError } from './ipc-contract.ts';
 
-/** The model used when the owner has not chosen another. */
-export const DEFAULT_MODEL = 'claude-opus-4-6';
-
-/** Same rule as the helper's `configure` (`docs/sidecar-protocol.md`). */
-export const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$/;
+/**
+ * The model used when the owner has not chosen another: Claude Opus 4.6 by its
+ * OpenRouter catalog id. Same value as `DEFAULT_MODEL` in the Python `llm.py`.
+ */
+export const DEFAULT_MODEL = 'anthropic/claude-opus-4.6';
 
 /**
- * Same rule as the helper's `configure`: Anthropic keys (`sk-ant-...`) are
+ * Same rule as the helper's `configure` (`docs/sidecar-protocol.md`): an
+ * OpenRouter model id such as `anthropic/claude-opus-4.6`, `author/slug:variant`
+ * or a `~author/slug-latest` alias.
+ */
+export const MODEL_PATTERN = /^[A-Za-z0-9~][A-Za-z0-9._:@/-]{0,127}$/;
+
+/**
+ * Same rule as the helper's `configure`: OpenRouter keys (`sk-or-v1-...`) are
  * letters, digits, `-` and `_`. Checked before the key leaves the page.
  */
 export const API_KEY_PATTERN = /^[A-Za-z0-9_-]{20,512}$/;
+
+/**
+ * Anthropic keys start with this. The app now uses OpenRouter only, so such a
+ * key is refused when typed and dropped when found in storage; it is never
+ * sent anywhere.
+ */
+export const ANTHROPIC_KEY_PREFIX = 'sk-ant-';
+
+/** True when a typed or stored value is an Anthropic key. */
+export function isAnthropicKey(value: unknown): boolean {
+  return typeof value === 'string' && value.trim().startsWith(ANTHROPIC_KEY_PREFIX);
+}
 
 /** Longest workspace path accepted (the helper's own limit). */
 export const MAX_PATH_LENGTH = 4096;
@@ -39,8 +58,13 @@ const KEY_TEST_OUTCOMES: ReadonlySet<string> = new Set<KeyTestOutcome>([
 ]);
 
 export interface SettingsView {
-  /** Whether a key is set. The key itself never leaves the main process. */
-  readonly apiKey: { readonly configured: boolean };
+  /**
+   * Whether a key is set. The key itself never leaves the main process.
+   * `anthropicKeyRemoved` is true when a key saved before the switch to
+   * OpenRouter (an Anthropic key) was found and deleted at start-up, until
+   * a new key is set or removed.
+   */
+  readonly apiKey: { readonly configured: boolean; readonly anthropicKeyRemoved: boolean };
   /**
    * Whether a key can be saved encrypted on this machine. When it cannot
    * (no OS-backed encryption, or Linux's `basic_text` store), a key is kept
@@ -73,11 +97,11 @@ export interface KeyTestResult {
   readonly message: string;
 }
 
-/** Trims a typed or pasted key; returns null unless it is well-formed. */
+/** Trims a typed or pasted key; returns null unless it is a well-formed key that is not an Anthropic key. */
 export function normalizeApiKey(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const key = value.trim();
-  return API_KEY_PATTERN.test(key) ? key : null;
+  return API_KEY_PATTERN.test(key) && !isAnthropicKey(key) ? key : null;
 }
 
 /** Trims a model id; '' means "use the default". Returns null when malformed. */
@@ -125,7 +149,13 @@ export function parseSettingsView(value: unknown): SettingsView {
   };
   if (!isRecord(value)) return fail();
   const { apiKey, storage, workspace, model, firstRun, appVersion } = value;
-  if (!isRecord(apiKey) || typeof apiKey['configured'] !== 'boolean') return fail();
+  if (
+    !isRecord(apiKey) ||
+    typeof apiKey['configured'] !== 'boolean' ||
+    typeof apiKey['anthropicKeyRemoved'] !== 'boolean'
+  ) {
+    return fail();
+  }
   if (!isRecord(storage) || typeof storage['persistent'] !== 'boolean' || !isStringOrNull(storage['warning'])) return fail();
   if (
     !isRecord(workspace) ||
@@ -145,7 +175,7 @@ export function parseSettingsView(value: unknown): SettingsView {
   }
   if (typeof firstRun !== 'boolean' || typeof appVersion !== 'string') return fail();
   return Object.freeze({
-    apiKey: Object.freeze({ configured: apiKey['configured'] }),
+    apiKey: Object.freeze({ configured: apiKey['configured'], anthropicKeyRemoved: apiKey['anthropicKeyRemoved'] }),
     storage: Object.freeze({ persistent: storage['persistent'], warning: storage['warning'] }),
     workspace: Object.freeze({
       path: workspace['path'],

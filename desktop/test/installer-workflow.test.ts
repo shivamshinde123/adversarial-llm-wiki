@@ -93,6 +93,6 @@ describe('installer smoke scripts', () => {
       assert.ok(phase.includes(check), check);
     }
     // No model call: the smoke test never sets a real key.
-    assert.doesNotMatch(phase, /ANTHROPIC_API_KEY|sk-ant-/);
+    assert.doesNotMatch(phase, /OPENROUTER_API_KEY|ANTHROPIC_API_KEY|sk-or-|sk-ant-/);
   });
 });

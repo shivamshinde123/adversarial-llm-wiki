@@ -159,11 +159,11 @@ export const COMPILE_FAILURES: readonly CompileFailure[] = Object.freeze([
 
 /** One plain sentence or two per failure. No codes beyond the HTTP status a user may search for. */
 export const COMPILE_MESSAGES: Readonly<Record<CompileFailure, string>> = Object.freeze({
-  missing_key: 'No API key is set. Add your Anthropic API key in Settings, then compile again.',
+  missing_key: 'No API key is set. Add your OpenRouter API key in Settings, then compile again.',
   invalid_key:
-    'Anthropic rejected the API key (401). Check the key in Settings, or create a new key in the Anthropic Console.',
-  rate_limited: "Anthropic's rate limit was reached (429). Wait a minute, then compile again.",
-  network: 'Could not reach Anthropic. Check your internet connection, then compile again.',
+    'OpenRouter rejected the API key (401). Check the key in Settings, or create a new key at openrouter.ai/keys.',
+  rate_limited: "OpenRouter's rate limit was reached (429). Wait a minute, then compile again.",
+  network: 'Could not reach OpenRouter. Check your internet connection, then compile again.',
   offline: 'You are offline. Compiling needs an internet connection.',
   no_search_results:
     'The web search found nothing, so no wiki was compiled. The free search service limits how often it can be used: wait a few minutes and try again, reword the stances, or use a manual topic with your own sources.',
@@ -174,7 +174,7 @@ export const COMPILE_MESSAGES: Readonly<Record<CompileFailure, string>> = Object
   cancelled: 'Compile cancelled.',
   swap_failed:
     'A new wiki was built but could not replace the old one, usually because a file in the wiki folder is open in another program. Close it, then compile again.',
-  model_error: 'Anthropic could not complete a request, so the compile stopped. Try again later.',
+  model_error: 'A model request through OpenRouter failed, so the compile stopped. Check the model id in Settings, or try again later.',
   helper_unavailable:
     'The background helper is not running, so the compile could not run. Restart the app; if this keeps happening, open the logs from Settings.',
   helper_restarted:

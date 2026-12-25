@@ -2,7 +2,7 @@
  * The compile screen's whole main-process path against the real Python
  * helper: window.wiki -> IPC handlers -> CompileService -> helper over its
  * pipes, with the repository's fakes (`tests/sidecar_fakes.py`: canned
- * model output, canned or empty search results, scripted Anthropic errors).
+ * model output, canned or empty search results, scripted OpenRouter errors).
  * Nothing leaves the machine and no key is real.
  *
  * Covers both modes, cancel (the previous wiki stays as it was), every
@@ -29,7 +29,7 @@ import { findTestPython } from './fixtures/python.ts';
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url));
 const FAKES = path.join(REPO, 'tests', 'sidecar_fakes.py');
-const KEY = 'sk-ant-api03-FAKEKEYFORCOMPILETESTS_0123456789abcdef';
+const KEY = 'sk-or-v1-FAKEKEYFORCOMPILETESTS_0123456789abcdef';
 const python = findTestPython();
 
 interface Harness {
@@ -130,7 +130,7 @@ function cliCompile(workDir: string, topicsDir: string, topic: string, mode: 'ma
   const result = spawnSync(
     python!,
     ['-I', '-X', 'utf8', '-c', code, 'compile', '--topic', topic, `--${mode}`, '--topics-dir', topicsDir],
-    { cwd: workDir, env: { ...helperEnvironment(process.env, process.platform), ANTHROPIC_API_KEY: KEY }, encoding: 'utf8', timeout: 120_000 },
+    { cwd: workDir, env: { ...helperEnvironment(process.env, process.platform), OPENROUTER_API_KEY: KEY }, encoding: 'utf8', timeout: 120_000 },
   );
   assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 }
@@ -140,7 +140,7 @@ function assertFailure(result: CompileResult, reason: CompileFailure): string {
   if (result.ok) return '';
   assert.equal(result.reason, reason);
   assert.ok(result.message.startsWith(COMPILE_MESSAGES[reason]), result.message);
-  for (const leak of [KEY, 'sk-ant', 'Traceback', 'Error code', 'x-api-key', os.tmpdir()]) {
+  for (const leak of [KEY, 'sk-or-v1', 'Traceback', 'Error code', 'Bearer', os.tmpdir()]) {
     assert.equal(result.message.includes(leak), false, `${reason} message leaks ${leak}`);
   }
   return result.message;
@@ -299,7 +299,7 @@ describe('compile screen against the real helper (fakes)', { skip: python === nu
     }
   });
 
-  it('maps each Anthropic and search failure to its plain message', async () => {
+  it('maps each OpenRouter and search failure to its plain message', async () => {
     const cases: Array<[Record<string, string>, CompileFailure, RegExp?]> = [
       [{ FAKE_LLM_MODE: 'auth' }, 'invalid_key'],
       [{ FAKE_LLM_MODE: 'rate' }, 'rate_limited', /wait about 7 seconds/],

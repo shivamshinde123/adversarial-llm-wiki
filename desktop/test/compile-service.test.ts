@@ -246,8 +246,8 @@ describe('compile jobs', () => {
 
   it('maps every helper error to a plain message and never passes helper text on', async () => {
     const cases: Array<[HelperError | Error, CompileFailure]> = [
-      [new HelperError('missing_api_key', 'No Anthropic API key configured.'), 'missing_key'],
-      [new HelperError('invalid_api_key', 'invalid x-api-key: sk-ant-SECRET', { status: 401 }), 'invalid_key'],
+      [new HelperError('missing_api_key', 'No OpenRouter API key configured.'), 'missing_key'],
+      [new HelperError('invalid_api_key', 'Invalid API key: Bearer sk-or-v1-SECRET', { status: 401 }), 'invalid_key'],
       [new HelperError('rate_limited', 'rate_limit_error', { status: 429, retry_after: 7 }), 'rate_limited'],
       [new HelperError('network_error', 'Connection reset', { timeout: false }), 'network'],
       [new HelperError('no_search_results', 'The web search returned no results', { sides: { pro: 'no_search_results', con: 'no_content' } }), 'no_search_results'],
@@ -270,7 +270,7 @@ describe('compile jobs', () => {
       if (result.ok) continue;
       assert.equal(result.reason, reason);
       assert.ok(result.message.startsWith(COMPILE_MESSAGES[reason]), reason);
-      for (const leak of ['sk-ant', 'Traceback', 'Errno', 'Users', 'server.py', 'x-api-key', 'TypeError', 'undefined']) {
+      for (const leak of ['sk-or', 'Traceback', 'Errno', 'Users', 'server.py', 'Bearer', 'TypeError', 'undefined']) {
         assert.equal(result.message.includes(leak), false, `${reason}: ${leak}`);
       }
       assert.equal(compileFailure(error), reason);

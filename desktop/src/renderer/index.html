@@ -318,10 +318,10 @@
         </div>
 
         <div id="first-run-key" hidden>
-          <h3>2. Add your Anthropic API key (optional)</h3>
+          <h3>2. Add your OpenRouter API key (optional)</h3>
           <p>
-            Compiling and debating call Anthropic's API with your own key. You can skip this and add the key later
-            in Settings; browsing works without one.
+            Compiling and debating call models through OpenRouter with your own key. You can skip this and add the
+            key later in Settings; browsing works without one.
           </p>
           <p class="warning" id="first-run-storage-warning" role="alert" hidden></p>
           <form id="first-run-key-form" class="key-form" autocomplete="off" novalidate>
@@ -332,7 +332,7 @@
               autocomplete="off"
               spellcheck="false"
               autocapitalize="off"
-              placeholder="sk-ant-…"
+              placeholder="sk-or-v1-…"
             />
             <div class="actions">
               <button type="submit" class="primary">Save key</button>
@@ -350,7 +350,7 @@
         </div>
 
         <fieldset>
-          <legend>Anthropic API key</legend>
+          <legend>OpenRouter API key</legend>
           <p id="key-state"></p>
           <p class="warning" id="storage-warning" role="alert" hidden></p>
           <form id="key-form" class="key-form" autocomplete="off" novalidate>
@@ -361,7 +361,7 @@
               autocomplete="off"
               spellcheck="false"
               autocapitalize="off"
-              placeholder="sk-ant-…"
+              placeholder="sk-or-v1-…"
             />
             <div class="actions">
               <button id="key-save" type="submit" class="primary">Save key</button>

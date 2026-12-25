@@ -692,7 +692,7 @@ const PROXY_ENV = ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'ALL_PROXY'];
 
 /**
  * Builds the helper's environment from an allowlist. Nothing secret or
- * Python-related is inherited: no `ANTHROPIC_*`, no `ADVERSARIAL_WIKI_*`
+ * Python-related is inherited: no `OPENROUTER_*` or other key variables, no `ADVERSARIAL_WIKI_*`
  * (settings travel in `configure`), no `PYTHON*`, and a fixed `PATH` that
  * holds only system folders, so no other Python can be picked up.
  */

@@ -63,12 +63,12 @@ const handlers = {
   'key.check': (id) => {
     const key = typeof configured.api_key === 'string' ? configured.api_key : null;
     const fail = (code, message, data = {}) => write({ id, error: { code, message, data } });
-    if (key === null) return fail('missing_api_key', 'No Anthropic API key is configured.');
-    if (key.includes('reject')) return fail('invalid_api_key', 'Anthropic rejected the API key (401).', { status: 401 });
-    if (key.includes('offline')) return fail('network_error', 'Could not reach the Anthropic API.', { timeout: false });
+    if (key === null) return fail('missing_api_key', 'No OpenRouter API key is configured.');
+    if (key.includes('reject')) return fail('invalid_api_key', 'OpenRouter rejected the API key (401). Check the key in Settings.', { status: 401 });
+    if (key.includes('offline')) return fail('network_error', 'Could not reach OpenRouter.', { timeout: false });
     if (key.includes('ratelimit')) return fail('rate_limited', 'Rate limited.', { status: 429 });
     if (key.includes('boom')) return fail('llm_error', `upstream failure for key ${key} at C:\\Users\\owner\\secret`, { status: 500 });
-    write({ id, result: { valid: true, model: configured.model ?? 'claude-opus-4-6' } });
+    write({ id, result: { valid: true, model: configured.model ?? 'anthropic/claude-opus-4.6' } });
   },
   'debug.info': (id) =>
     write({ id, result: { pid: process.pid, argv: process.argv.slice(2), env: process.env, configured } }),

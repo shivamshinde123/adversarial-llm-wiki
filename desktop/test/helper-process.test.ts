@@ -19,7 +19,7 @@ import {
 } from '../src/main/helper-process.ts';
 
 const STUB = fileURLToPath(new URL('./fixtures/stub-helper.mjs', import.meta.url));
-const KEY = 'sk-ant-test-0123456789abcdefghij';
+const KEY = 'sk-or-v1-test-0123456789abcdefghij';
 
 const started: HelperProcess[] = [];
 afterEach(async () => {
@@ -104,8 +104,9 @@ describe('helper launch', () => {
       LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local',
       https_proxy: 'http://proxy:8080',
       Path: 'C:\\Python312;C:\\Windows\\System32',
-      ANTHROPIC_API_KEY: KEY,
-      ANTHROPIC_BASE_URL: 'https://example.test',
+      OPENROUTER_API_KEY: KEY,
+      ANTHROPIC_API_KEY: 'sk-ant-api03-legacy-0123456789',
+      OPENAI_BASE_URL: 'https://example.test',
       ADVERSARIAL_WIKI_MODEL: 'other-model',
       ADVERSARIAL_WIKI_TOPICS_DIR: 'C:\\topics',
       PYTHONPATH: 'C:\\evil',
@@ -121,8 +122,8 @@ describe('helper launch', () => {
       https_proxy: 'http://proxy:8080',
       PATH: 'C:\\Windows\\System32;C:\\Windows',
     });
-    assert.doesNotMatch(JSON.stringify(env), /sk-ant|PYTHON|ANTHROPIC|ADVERSARIAL/i);
-    const posix = helperEnvironment({ HOME: '/home/u', ANTHROPIC_API_KEY: KEY, PATH: '/opt/python/bin:/usr/bin' }, 'linux');
+    assert.doesNotMatch(JSON.stringify(env), /sk-or|sk-ant|PYTHON|OPENROUTER|ANTHROPIC|OPENAI|ADVERSARIAL/i);
+    const posix = helperEnvironment({ HOME: '/home/u', OPENROUTER_API_KEY: KEY, PATH: '/opt/python/bin:/usr/bin' }, 'linux');
     assert.deepEqual(posix, { HOME: '/home/u', PATH: '/usr/bin:/bin' });
   });
 
@@ -160,17 +161,17 @@ describe('helper lifecycle with a stub helper', () => {
 
   it('sends the API key only through configure on stdin, never argv or env', async () => {
     const { helper, spawns } = stub({
-      parentEnv: { ...process.env, ANTHROPIC_API_KEY: KEY },
+      parentEnv: { ...process.env, OPENROUTER_API_KEY: KEY },
       configure: () => ({ api_key: KEY, topics_dir: '/tmp/topics' }),
     });
     helper.start();
     await helper.ready();
     const info = (await helper.request('debug.info')) as { argv: string[]; env: Record<string, string>; configured: Record<string, unknown> };
     assert.equal(info.configured['api_key'], KEY);
-    assert.doesNotMatch(JSON.stringify(info.argv), /sk-ant/);
-    assert.doesNotMatch(JSON.stringify(info.env), /sk-ant/);
-    assert.equal(info.env['ANTHROPIC_API_KEY'], undefined);
-    assert.doesNotMatch(JSON.stringify(spawns), /sk-ant/);
+    assert.doesNotMatch(JSON.stringify(info.argv), /sk-or/);
+    assert.doesNotMatch(JSON.stringify(info.env), /sk-or/);
+    assert.equal(info.env['OPENROUTER_API_KEY'], undefined);
+    assert.doesNotMatch(JSON.stringify(spawns), /sk-or/);
   });
 
   it('delivers job events and the final result', async () => {

@@ -43,7 +43,7 @@ interface CliSide {
 function cliLint(workDir: string, topicsDir: string, topic: string): { status: number; sides: Record<WikiSide, CliSide> } {
   const code = "from adversarial_wiki.cli import cli\ncli(prog_name='adversarial-wiki')";
   const env = helperEnvironment(process.env, process.platform);
-  delete env['ANTHROPIC_API_KEY'];
+  delete env['OPENROUTER_API_KEY'];
   const result = spawnSync(python!, ['-I', '-X', 'utf8', '-c', code, 'lint', '--topic', topic, '--topics-dir', topicsDir], {
     cwd: workDir,
     env,
@@ -100,7 +100,7 @@ describe('Health tab against the real helper, with no API key', { skip: python =
     });
     assert.deepEqual(args, ['-I', '-m', 'adversarial_wiki.server']);
     const env = helperEnvironment(process.env, process.platform);
-    delete env['ANTHROPIC_API_KEY'];
+    delete env['OPENROUTER_API_KEY'];
     helper = new HelperProcess({
       launch: { command: python!, args, env, cwd: workDir },
       // No api_key: lint must work without one.

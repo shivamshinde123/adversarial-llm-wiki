@@ -39,7 +39,7 @@ const STEP_LABEL: Readonly<Record<number, string>> = {
 
 export const COMPILE_SCREEN_MESSAGES = Object.freeze({
   offline: 'You are offline, so compiling is off. You can still add and remove sources.',
-  noKey: 'No API key is set, so compiling is off. Add your Anthropic API key in Settings.',
+  noKey: 'No API key is set, so compiling is off. Add your OpenRouter API key in Settings.',
   noSources: 'Add at least one source file to the Pro or Con side to compile.',
   running: 'Compiling… You can open other topics meanwhile.',
   cancelling: 'Cancelling at the next step…',

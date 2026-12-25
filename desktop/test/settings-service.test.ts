@@ -16,7 +16,7 @@ import {
 } from '../src/main/settings-store.ts';
 import { containsSecret, FakeSafeStorage, type FakeSafeStorageOptions } from './fixtures/fake-safe-storage.ts';
 
-const KEY = 'sk-ant-api03-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
+const KEY = 'sk-or-v1-FAKEKEYFORTESTS_0123456789abcdefghijklmnopqrstuv';
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -110,8 +110,8 @@ describe('workspace and settings file', () => {
       model: null,
     });
     assert.deepEqual(
-      parseStoredSettings({ workspaceDir: ws, topicsDir: path.join(ws, 'topics'), model: 'claude-x', apiKey: KEY }),
-      { workspaceDir: ws, topicsDir: path.join(ws, 'topics'), model: 'claude-x' },
+      parseStoredSettings({ workspaceDir: ws, topicsDir: path.join(ws, 'topics'), model: 'test/model-x', apiKey: KEY }),
+      { workspaceDir: ws, topicsDir: path.join(ws, 'topics'), model: 'test/model-x' },
     );
   });
 });
@@ -123,7 +123,7 @@ describe('SettingsService: first run and workspace', () => {
     assert.equal(view.firstRun, true);
     assert.equal(view.workspace.path, null);
     assert.equal(view.workspace.defaultPath, path.join(documents, 'Adversarial Wiki'));
-    assert.deepEqual(view.apiKey, { configured: false });
+    assert.deepEqual(view.apiKey, { configured: false, anthropicKeyRemoved: false });
     assert.deepEqual(view.model, { value: DEFAULT_MODEL, isDefault: true, defaultValue: DEFAULT_MODEL });
   });
 
@@ -172,7 +172,7 @@ describe('SettingsService: API key', () => {
   it('setting the key saves it encrypted, configures the helper once, and returns only configured: true', async () => {
     const { service, helper, userData, secrets, logs } = setup();
     const view = await service.setApiKey(KEY);
-    assert.deepEqual(view.apiKey, { configured: true });
+    assert.deepEqual(view.apiKey, { configured: true, anthropicKeyRemoved: false });
     assert.equal(containsSecret(JSON.stringify(view), KEY), false);
     assert.deepEqual(helper!.configures(), [{ api_key: KEY }]);
     assert.ok(existsSync(path.join(userData, KEY_FILE_NAME)));
@@ -185,20 +185,20 @@ describe('SettingsService: API key', () => {
     const { service, make } = setup();
     await service.chooseWorkspace('default');
     await service.setApiKey(KEY);
-    await service.setModel('claude-sonnet-4-5');
+    await service.setModel('anthropic/claude-sonnet-4.6');
     const restarted = make();
     const params = await restarted.helperConfigureParams();
     assert.equal(params['api_key'], KEY);
-    assert.equal(params['model'], 'claude-sonnet-4-5');
+    assert.equal(params['model'], 'anthropic/claude-sonnet-4.6');
     assert.equal(typeof params['topics_dir'], 'string');
-    assert.deepEqual((await restarted.view()).apiKey, { configured: true });
+    assert.deepEqual((await restarted.view()).apiKey, { configured: true, anthropicKeyRemoved: false });
   });
 
   it('removing the key deletes the encrypted blob and reconfigures the helper', async () => {
     const { service, helper, userData, make } = setup();
     await service.setApiKey(KEY);
     const view = await service.removeApiKey();
-    assert.deepEqual(view.apiKey, { configured: false });
+    assert.deepEqual(view.apiKey, { configured: false, anthropicKeyRemoved: false });
     assert.equal(existsSync(path.join(userData, KEY_FILE_NAME)), false);
     assert.deepEqual(helper!.configures(), [{ api_key: KEY }, { api_key: null }]);
     assert.equal((await make().helperConfigureParams())['api_key'], null);
@@ -207,11 +207,11 @@ describe('SettingsService: API key', () => {
   it('on Linux basic_text the key is used for the session only, with a warning and nothing on disk', async () => {
     const { service, helper, userData, make } = setup({ storage: { backend: 'basic_text' }, platform: 'linux' });
     const view = await service.setApiKey(KEY);
-    assert.deepEqual(view.apiKey, { configured: true });
+    assert.deepEqual(view.apiKey, { configured: true, anthropicKeyRemoved: false });
     assert.deepEqual(view.storage, { persistent: false, warning: BASIC_TEXT_WARNING });
     assert.equal(existsSync(path.join(userData, KEY_FILE_NAME)), false);
     assert.deepEqual(helper!.configures(), [{ api_key: KEY }]);
-    assert.deepEqual((await make().view()).apiKey, { configured: false }, 'not remembered after a restart');
+    assert.deepEqual((await make().view()).apiKey, { configured: false, anthropicKeyRemoved: false }, 'not remembered after a restart');
   });
 
   it('a helper that is down gets the key at its next handshake instead', async () => {
@@ -227,7 +227,7 @@ describe('SettingsService: API key', () => {
     const helper = new FakeHelper();
     helper.configureFails = true;
     const { service, logs } = setup({ helper });
-    assert.deepEqual((await service.setApiKey(KEY)).apiKey, { configured: true });
+    assert.deepEqual((await service.setApiKey(KEY)).apiKey, { configured: true, anthropicKeyRemoved: false });
     assert.ok(logs.some((line) => line.includes('helper configure failed (helper_exited)')));
   });
 
@@ -235,14 +235,89 @@ describe('SettingsService: API key', () => {
     const { service, make } = setup();
     await service.setApiKey(KEY);
     const next = make();
-    assert.deepEqual((await next.view()).apiKey, { configured: true });
+    assert.deepEqual((await next.view()).apiKey, { configured: true, anthropicKeyRemoved: false });
     assert.equal((await next.helperConfigureParams())['api_key'], KEY);
   });
 
   it('a corrupt key blob means no key, not a crash', async () => {
     const { userData, make } = setup();
     writeFileSync(path.join(userData, KEY_FILE_NAME), 'not a blob');
-    assert.deepEqual((await make().view()).apiKey, { configured: false });
+    assert.deepEqual((await make().view()).apiKey, { configured: false, anthropicKeyRemoved: false });
+  });
+});
+
+describe('SettingsService: keys saved before the switch to OpenRouter', () => {
+  const ANTHROPIC_KEY = 'sk-ant-api03-OLDFAKEKEY_0123456789abcdefghijklmnopqrstuvwx';
+
+  /**
+   * Saves a key blob the way an earlier version of the app did. The key store
+   * writes whatever it is given; the service, which now refuses such keys, is
+   * bypassed.
+   */
+  async function saveOldKey(userData: string, safeStorage: FakeSafeStorage): Promise<void> {
+    await new KeyStore({ safeStorage, directory: userData, platform: 'win32' }).save(ANTHROPIC_KEY);
+  }
+
+  it('drops a saved Anthropic key at start-up, deletes it, and never sends it to the helper', async () => {
+    const sharedStorage = new FakeSafeStorage();
+    const helper = new FakeHelper();
+    const userData = tempDir('wiki-userdata-');
+    const logs: string[] = [];
+    const secrets: string[] = [];
+    const make = () =>
+      new SettingsService({
+        keyStore: new KeyStore({ safeStorage: sharedStorage, directory: userData, platform: 'win32', log: (l) => logs.push(l) }),
+        settingsStore: new SettingsStore({ directory: userData, log: (l) => logs.push(l) }),
+        helper: () => helper,
+        chooseFolder: async () => null,
+        documentsDir: tempDir('wiki-documents-'),
+        appVersion: '0.1.0',
+        log: (l) => logs.push(l),
+        onSecret: (secret) => secrets.push(secret),
+      });
+    await saveOldKey(userData, sharedStorage);
+    assert.ok(existsSync(path.join(userData, KEY_FILE_NAME)));
+
+    const service = make();
+    const view = await service.view();
+    assert.deepEqual(view.apiKey, { configured: false, anthropicKeyRemoved: true });
+    assert.equal((await service.helperConfigureParams())['api_key'], null);
+    assert.equal(existsSync(path.join(userData, KEY_FILE_NAME)), false, 'the old blob is deleted');
+    assert.equal((await service.testApiKey()).outcome, 'missing');
+    assert.deepEqual(helper.requests, [], 'nothing was sent to the helper');
+    assert.ok(secrets.includes(ANTHROPIC_KEY), 'the log redactor still learns the old key');
+    assert.ok(logs.some((line) => line.includes('removed a saved Anthropic key')));
+    for (const line of logs) assert.equal(containsSecret(line, ANTHROPIC_KEY), false, line);
+
+    // A new OpenRouter key clears the notice; a restart no longer finds the old key.
+    assert.deepEqual((await service.setApiKey(KEY)).apiKey, { configured: true, anthropicKeyRemoved: false });
+    assert.deepEqual((await make().view()).apiKey, { configured: true, anthropicKeyRemoved: false });
+  });
+
+  it('removing the key also clears the notice', async () => {
+    const sharedStorage = new FakeSafeStorage();
+    const userData = tempDir('wiki-userdata-');
+    const make = () =>
+      new SettingsService({
+        keyStore: new KeyStore({ safeStorage: sharedStorage, directory: userData, platform: 'win32' }),
+        settingsStore: new SettingsStore({ directory: userData }),
+        helper: () => null,
+        chooseFolder: async () => null,
+        documentsDir: tempDir('wiki-documents-'),
+        appVersion: '0.1.0',
+      });
+    await saveOldKey(userData, sharedStorage);
+    const service = make();
+    assert.equal((await service.view()).apiKey.anthropicKeyRemoved, true);
+    assert.deepEqual((await service.removeApiKey()).apiKey, { configured: false, anthropicKeyRemoved: false });
+  });
+
+  it('refuses to store or send an Anthropic key even if one gets past the IPC contract', async () => {
+    const { service, helper, userData } = setup();
+    await assert.rejects(service.setApiKey(ANTHROPIC_KEY));
+    assert.equal(existsSync(path.join(userData, KEY_FILE_NAME)), false);
+    assert.deepEqual(helper!.configures(), []);
+    assert.deepEqual((await service.view()).apiKey, { configured: false, anthropicKeyRemoved: false });
   });
 });
 
@@ -250,8 +325,8 @@ describe('SettingsService: test key', () => {
   it('maps success, 401, network, rate limit and helper failures to plain messages', async () => {
     const cases: Array<[() => unknown, string]> = [
       [() => ({ valid: true }), 'valid'],
-      [() => Promise.reject(new HelperError('invalid_api_key', 'Anthropic rejected the API key (401).', { status: 401 })), 'invalid'],
-      [() => Promise.reject(new HelperError('network_error', 'Could not reach the Anthropic API.')), 'network'],
+      [() => Promise.reject(new HelperError('invalid_api_key', 'OpenRouter rejected the API key (401).', { status: 401 })), 'invalid'],
+      [() => Promise.reject(new HelperError('network_error', 'Could not reach OpenRouter.')), 'network'],
       [() => Promise.reject(new HelperError('rate_limited', 'Rate limited.')), 'rate_limited'],
       [() => Promise.reject(new HelperError('helper_unavailable', 'The Python helper is not available.')), 'unavailable'],
       [() => Promise.reject(new HelperError('llm_error', `upstream failure for ${KEY} in C:\\Users\\owner`)), 'error'],
@@ -293,16 +368,16 @@ describe('SettingsService: test key', () => {
 });
 
 describe('SettingsService: model', () => {
-  it('passes an override to the helper and keeps claude-opus-4-6 as the default', async () => {
+  it('passes an override to the helper and keeps anthropic/claude-opus-4.6 as the default', async () => {
     const { service, helper, make } = setup();
-    let view = await service.setModel('claude-sonnet-4-5');
-    assert.deepEqual(view.model, { value: 'claude-sonnet-4-5', isDefault: false, defaultValue: 'claude-opus-4-6' });
+    let view = await service.setModel('anthropic/claude-sonnet-4.6');
+    assert.deepEqual(view.model, { value: 'anthropic/claude-sonnet-4.6', isDefault: false, defaultValue: 'anthropic/claude-opus-4.6' });
     view = await service.setModel(null);
-    assert.deepEqual(view.model, { value: 'claude-opus-4-6', isDefault: true, defaultValue: 'claude-opus-4-6' });
+    assert.deepEqual(view.model, { value: 'anthropic/claude-opus-4.6', isDefault: true, defaultValue: 'anthropic/claude-opus-4.6' });
     // Choosing the default by name is stored as "default", so a later default change applies.
     view = await service.setModel(DEFAULT_MODEL);
     assert.equal(view.model.isDefault, true);
-    assert.deepEqual(helper!.configures(), [{ model: 'claude-sonnet-4-5' }, { model: null }, { model: null }]);
+    assert.deepEqual(helper!.configures(), [{ model: 'anthropic/claude-sonnet-4.6' }, { model: null }, { model: null }]);
     assert.equal((await make().helperConfigureParams())['model'], null);
   });
 });

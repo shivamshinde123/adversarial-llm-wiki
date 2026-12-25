@@ -106,7 +106,7 @@ export interface WikiApi {
     /** Sends a key typed by the owner to the main process, which encrypts it. */
     readonly setApiKey: (key: string) => Promise<SettingsView>;
     readonly removeApiKey: () => Promise<SettingsView>;
-    /** Checks the saved key with one cheap Anthropic request. */
+    /** Checks the saved key with one free OpenRouter request (`GET /api/v1/key`). */
     readonly testApiKey: () => Promise<KeyTestResult>;
     /** Uses the default workspace, or lets the owner pick a folder in a dialog the main process shows. */
     readonly chooseWorkspace: (choice: WorkspaceChoice) => Promise<WorkspaceChoiceResult>;
@@ -260,7 +260,7 @@ export function createRendererApi(invoke: Invoke, bridge: PreloadBridge = {}): W
       setApiKey: async (key: string): Promise<SettingsView> => {
         const normalized = normalizeApiKey(key);
         if (normalized === null) {
-          throw new IpcValidationError('An Anthropic API key is 20 to 512 letters, digits, "-" or "_"');
+          throw new IpcValidationError('An OpenRouter API key is 20 to 512 letters, digits, "-" or "_"');
         }
         return parseSettingsView(await invoke(IPC_CHANNELS.settingsSetApiKey, normalized));
       },
