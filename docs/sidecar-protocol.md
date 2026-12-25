@@ -361,7 +361,16 @@ Runs the same checks as `adversarial-wiki lint`. It needs no network and no
 API key, and is answered inline (it is not a job).
 
 - **Params:** `topic` (string).
-- **Result:** `{"topic", "passed": bool, "sides": {"pro": {"passed": bool, "issues": [string]}, "con": {...}}}`
+- **Result:** `{"topic", "passed": bool, "sides": {"pro": {"passed": bool, "issues": [string], "details": [{"message": string, "page": string|null}]}, "con": {...}}}`
+  - `issues` lists each issue exactly as the CLI prints it after `  - `, in
+    the CLI's order.
+  - `details` has one entry per issue, in the same order: `message` is the
+    same text, and `page` is the file name of the existing wiki page in
+    `wiki/<side>/` the issue was found in or is about (`index.md` for a broken
+    link there, the article for an orphaned page or a frontmatter problem).
+    `page` is `null` for an issue about the folder, a missing `index.md`, or
+    `sources.json`. Page names and messages come from the wiki and are
+    untrusted text.
 - **Errors:** `invalid_topic_name`, `topic_not_found`.
 
 ### `job.cancel`

@@ -1128,13 +1128,20 @@ class Server:
         _check_params(params, {"topic": (str, True)})
         topic = _topic(params)
         topic_dir = require_topic_dir(topic, self._topics_dir)
-        from adversarial_wiki.lint import lint_topic
+        from adversarial_wiki.lint import lint_topic_details
 
-        results = lint_topic(topic_dir)
+        results = lint_topic_details(topic_dir)
         return {
             "topic": topic,
             "passed": not any(results.values()),
-            "sides": {side: {"passed": not issues, "issues": issues} for side, issues in results.items()},
+            "sides": {
+                side: {
+                    "passed": not issues,
+                    "issues": [issue.message for issue in issues],
+                    "details": [{"message": issue.message, "page": issue.page} for issue in issues],
+                }
+                for side, issues in results.items()
+            },
         }
 
 
