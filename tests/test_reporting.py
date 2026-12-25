@@ -480,14 +480,12 @@ def test_cli_invalid_topic_message(in_tmp):
 
 
 def test_cli_missing_api_key_message(in_tmp, monkeypatch):
-    import anthropic
-
     from adversarial_wiki import llm
 
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    monkeypatch.setattr(llm, "_client", None)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-ignored-0000000000")
     monkeypatch.setattr(llm, "_configured_api_key", None, raising=False)
-    monkeypatch.setattr(anthropic, "Anthropic", lambda **kw: pytest.fail("client must not be built"))
+    monkeypatch.setattr(llm, "_open", lambda *a: pytest.fail("no request may be sent"))
     (in_tmp / "topics" / "t" / "raw" / "pro").mkdir(parents=True)
     (in_tmp / "topics" / "t" / "raw" / "pro" / "a.md").write_text("text", encoding="utf-8")
 
@@ -495,15 +493,17 @@ def test_cli_missing_api_key_message(in_tmp, monkeypatch):
 
     assert result.exit_code == 1
     assert (
-        "Error: ANTHROPIC_API_KEY is not set. Copy .env.example to .env and add your key."
+        "Error: OPENROUTER_API_KEY is not set. Copy .env.example to .env and add your "
+        "OpenRouter key (Anthropic keys no longer work)."
         in result.output
     )
 
 
 @pytest.mark.parametrize("exc, message", [
     (errors.Cancelled(), "Error: Cancelled."),
-    (errors.LLMError("Anthropic API request failed: overloaded"),
-     "Error: Anthropic API request failed: overloaded"),
+    (errors.LLMError("OpenRouter's rate limit was reached (429). Wait a minute, then try again.",
+                     kind="rate_limit", status=429),
+     "Error: OpenRouter's rate limit was reached (429). Wait a minute, then try again."),
 ])
 def test_cli_maps_library_errors_to_click_exceptions(in_tmp, exc, message):
     (in_tmp / "topics" / "t" / "raw" / "pro").mkdir(parents=True)

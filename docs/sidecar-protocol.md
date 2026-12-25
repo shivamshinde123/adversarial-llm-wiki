@@ -25,7 +25,7 @@ adversarial-wiki serve --stdio
   error (exit code 2).
 - `-v` logs at info level and `-vv` at debug level. Logs always go to stderr.
 - `--fake` (module form only) starts the helper in **fake mode**: the
-  Anthropic client, DuckDuckGo search and page fetches are replaced by the
+  OpenRouter connection, DuckDuckGo search and page fetches are replaced by the
   offline fakes in `src/adversarial_wiki/fakes.py`, so compile, debate and
   lint run end to end with no network and no cost. Any well-formed key passed
   to `configure` is accepted and never sent anywhere. `--fake-delay SECONDS`
@@ -128,29 +128,32 @@ Sets session settings. Only the parameters given change; `null` or `""`
 resets one to its default. Everything is checked before anything changes.
 
 - **Params:**
-  - `api_key` *(optional, string|null)*: the Anthropic API key. It is held in
+  - `api_key` *(optional, string|null)*: the OpenRouter API key. It is held in
     memory only and never written to disk, logs, results or errors. It must be
-    20 to 512 characters, each a letter, digit, `-` or `_`, as Anthropic keys
-    (`sk-ant-...`) are. The restriction also means redacting the key can never
-    change the JSON syntax of a protocol line.
-  - `model` *(optional, string|null)*: the model id, such as `claude-opus-4-6`.
-    It may use letters, digits and `. _ : @ -`, up to 128 characters. The
-    default is `ADVERSARIAL_WIKI_MODEL` if set, otherwise `claude-opus-4-6`.
+    20 to 512 characters, each a letter, digit, `-` or `_`, as OpenRouter keys
+    (`sk-or-v1-...`) are. The restriction also means redacting the key can
+    never change the JSON syntax of a protocol line. An Anthropic key
+    (`sk-ant-...`) is refused with `invalid_params`: Anthropic keys no longer
+    work, and one is never sent to OpenRouter.
+  - `model` *(optional, string|null)*: the OpenRouter model id, such as
+    `anthropic/claude-opus-4.6`. It may start with a letter, digit or `~` and
+    use letters, digits and `. _ : @ / -`, up to 128 characters. The default is
+    `ADVERSARIAL_WIKI_MODEL` if set, otherwise `anthropic/claude-opus-4.6`.
   - `topics_dir` *(optional, string|null)*: the absolute path of the folder
     that holds the topics. The default is `ADVERSARIAL_WIKI_TOPICS_DIR` if
     set, otherwise `./topics` relative to the helper's working directory.
 - **Result:** `{"api_key_configured": bool, "model": "<effective model>", "topics_dir": "<effective path>"}`
 - **Errors:** `invalid_params`.
 
-`ANTHROPIC_API_KEY` in the helper's environment, or in a `.env` file the CLI
+`OPENROUTER_API_KEY` in the helper's environment, or in a `.env` file the CLI
 loaded, is removed at start-up. The desktop app always supplies the key
-through `configure`.
+through `configure`. The helper never reads `ANTHROPIC_API_KEY`.
 
 ### `key.check`
 
-Checks the configured API key with one cheap request: it lists one model
-(`models.list` with `limit=1`), so no tokens are generated and nothing is
-billed. The request waits at most 15 seconds and is not retried. It is
+Checks the configured API key with one free request: `GET /api/v1/key`, which
+describes the key, so no tokens are generated and nothing is billed. The
+request waits at most 15 seconds and is not retried. It is
 answered from a worker thread, so other requests are answered meanwhile, but
 it is not a job: it sends no events and cannot be cancelled. The Settings
 screen's "Test key" button uses it.
@@ -159,7 +162,7 @@ screen's "Test key" button uses it.
 - **Result:** `{"valid": true, "model": "<effective model>"}`
 - **Errors:**
   - `missing_api_key`: no key is configured (answered at once; nothing is sent).
-  - `invalid_api_key`: Anthropic rejected the key (HTTP 401).
+  - `invalid_api_key`: OpenRouter rejected the key (HTTP 401 or 403).
   - `rate_limited`, `network_error` (`data.timeout` is true for a timeout),
     `llm_error` (any other failure, with `data.status` when there is one).
   - `shutting_down`, `invalid_params`.
@@ -390,10 +393,10 @@ API key, and is answered inline (it is not a job).
 | `method_not_found` | Unknown `method`; `data.method` echoes it, truncated to 100 characters. |
 | `invalid_params` | `params` is not an object, or a parameter is unknown, missing, of the wrong type or invalid; `data.param` names it. |
 | `missing_api_key` | A model call was needed but no key was configured. |
-| `invalid_api_key` | Anthropic rejected the key (HTTP 401); `data.status` is 401. |
-| `rate_limited` | Anthropic rate limit (HTTP 429); `data.status` is 429, and `data.retry_after` (seconds) is included when Anthropic sent it. |
-| `network_error` | The Anthropic API could not be reached; `data.timeout` is true for a timeout. |
-| `llm_error` | Any other Anthropic API failure (`data.status` when there is one), or a response with no text. |
+| `invalid_api_key` | OpenRouter rejected the key (HTTP 401, or 403 on `key.check`); `data.status` is the status. |
+| `rate_limited` | OpenRouter rate limit (HTTP 429, or a 429 error inside the stream); `data.status` is 429, and `data.retry_after` (seconds) is included when OpenRouter sent a `Retry-After` header. |
+| `network_error` | OpenRouter could not be reached, or the connection dropped before the response finished; `data.timeout` is true for a timeout. |
+| `llm_error` | Any other OpenRouter failure, including an error the provider reported inside a 200 response (`data.status` when there is one), or a response with no text. The message is a fixed sentence, never upstream error text. |
 | `no_search_results` | Auto compile: the web search returned nothing and nothing compiled; `data.sides` has the outcomes. |
 | `no_source_content` | Auto compile: no search result could be fetched and nothing compiled; `data.sides` has the outcomes. |
 | `no_sources` | Manual compile: neither side has source files. |

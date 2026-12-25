@@ -2,8 +2,8 @@
 
 Most tests start the server as a real subprocess and drive it over its
 pipes, exactly as the Electron main process will. ``sidecar_fakes.py``
-replaces the Anthropic client, web search and page fetching, so no test
-reaches the network or spends API credit.
+replaces the OpenRouter connection, web search and page fetching, so no
+test reaches the network or spends API credit.
 """
 
 from __future__ import annotations
@@ -42,7 +42,8 @@ class Sidecar:
             argv = [*argv, "-vv"]  # debug logs, so the leak scans cover the most output
         full_env = dict(os.environ)
         # A key in the environment must be ignored by the helper.
-        full_env["ANTHROPIC_API_KEY"] = "env-key-that-must-not-be-used"
+        full_env["OPENROUTER_API_KEY"] = "env-key-that-must-not-be-used"
+        full_env["ANTHROPIC_API_KEY"] = "sk-ant-env-key-that-must-not-be-used"
         full_env.pop("ADVERSARIAL_WIKI_MODEL", None)
         full_env.update(env or {})
         self.proc = subprocess.Popen(
@@ -189,7 +190,7 @@ def topics_dir(tmp_path) -> Path:
     return tmp_path / "topics"
 
 
-def _configure(sc: Sidecar, topics_dir: Path, key: str = "sk-ant-test-key-0123456789", **extra) -> dict:
+def _configure(sc: Sidecar, topics_dir: Path, key: str = "sk-or-v1-test-key-0123456789", **extra) -> dict:
     return sc.result("configure", {"api_key": key, "topics_dir": str(topics_dir), **extra})
 
 
@@ -342,7 +343,7 @@ MALFORMED = [
      13, "invalid_params"),
     (b'{"id": 14, "method": "configure", "params": {"model": "bad model!"}}\n', 14, "invalid_params"),
     (b'{"id": 15, "method": "configure", "params": {"api_key": "too-short"}}\n', 15, "invalid_params"),
-    (b'{"id": 16, "method": "configure", "params": {"api_key": "sk-ant-\\"quote-0123456789"}}\n',
+    (b'{"id": 16, "method": "configure", "params": {"api_key": "sk-or-v1-\\"quote-0123456789"}}\n',
      16, "invalid_params"),
 ]
 
@@ -394,13 +395,14 @@ def test_string_request_ids_are_echoed(spawn):
 # ---------------------------------------------------------------------------
 
 def _fresh_key() -> str:
-    return f"sk-ant-api03-{uuid.uuid4().hex}{uuid.uuid4().hex}"
+    return f"sk-or-v1-{uuid.uuid4().hex}{uuid.uuid4().hex}"
 
 
 @pytest.mark.parametrize("mode, code", [
     ("auth", "invalid_api_key"),
     ("network", "network_error"),
     ("server", "llm_error"),
+    ("midstream", "llm_error"),
 ])
 def test_api_key_never_appears_in_stdout_stderr_or_errors(spawn, topics_dir, tmp_path, mode, code):
     key = _fresh_key()
@@ -415,11 +417,15 @@ def test_api_key_never_appears_in_stdout_stderr_or_errors(spawn, topics_dir, tmp
     _manual_topic(sc)
     error = sc.wait(sc.send("compile.start", {"topic": "remote-work", "mode": "manual"}))["error"]
     assert error["code"] == code
+    # Upstream error text (which held the key) never reaches the message.
+    assert key not in error["message"] and "[redacted]" not in error["message"]
     if mode == "server":
-        assert "[redacted]" in error["message"]  # the SDK message had the key in it
+        assert error["data"] == {"status": 500}
+    if mode == "midstream":
+        assert error["data"] == {"status": 502}
     assert sc.close() == 0
 
-    # The fake client really was built with the configured key, not the env key.
+    # The fake connection really received the configured key, not the env key.
     calls = [json.loads(line) for line in record.read_text().splitlines()]
     assert calls and {c["key_sha256"] for c in calls} == {hashlib.sha256(key.encode()).hexdigest()}
     assert key.encode() not in sc.stdout
@@ -458,8 +464,8 @@ def test_stdout_carries_protocol_only_even_with_stray_prints(spawn, topics_dir):
 def test_manual_compile_debate_and_lint_round_trip(spawn, topics_dir, tmp_path):
     record = tmp_path / "calls.jsonl"
     sc = spawn(env={"FAKE_RECORD": str(record)})
-    configured = _configure(sc, topics_dir, model="claude-test-model")
-    assert configured == {"api_key_configured": True, "model": "claude-test-model",
+    configured = _configure(sc, topics_dir, model="test-author/model-1.0:beta")
+    assert configured == {"api_key_configured": True, "model": "test-author/model-1.0:beta",
                           "topics_dir": str(topics_dir)}
     _manual_topic(sc)
 
@@ -507,7 +513,7 @@ def test_manual_compile_debate_and_lint_round_trip(spawn, topics_dir, tmp_path):
     assert sc.error("debate.get", {"topic": "remote-work", "debate_id": "../x"})["code"] == "debate_not_found"
     assert sc.close() == 0
 
-    assert {json.loads(line)["model"] for line in record.read_text().splitlines()} == {"claude-test-model"}
+    assert {json.loads(line)["model"] for line in record.read_text().splitlines()} == {"test-author/model-1.0:beta"}
     assert_protocol_only(sc.stdout)
 
 
@@ -808,18 +814,19 @@ def _in_process(tmp_path: Path) -> tuple[server.Server, _Capture]:
 # key.check (Settings "Test key"; issue #27)
 # ---------------------------------------------------------------------------
 
-def test_key_check_lists_one_model_with_the_configured_key_and_no_retries(spawn, topics_dir, tmp_path):
+def test_key_check_gets_the_key_endpoint_once_with_the_configured_key(spawn, topics_dir, tmp_path):
     key = _fresh_key()
     record = tmp_path / "calls.jsonl"
     sc = spawn(env={"FAKE_RECORD": str(record)})
-    _configure(sc, topics_dir, key=key, model="claude-test-model")
-    assert sc.result("key.check") == {"valid": True, "model": "claude-test-model"}
+    _configure(sc, topics_dir, key=key, model="test-author/model-1.0")
+    assert sc.result("key.check") == {"valid": True, "model": "test-author/model-1.0"}
     assert sc.close() == 0
     calls = [json.loads(line) for line in record.read_text().splitlines()]
+    # GET /key generates nothing, so the check costs nothing.
     assert calls == [{
-        "method": "models.list",
-        "params": {"limit": 1},
-        "options": {"timeout": 15.0, "max_retries": 0},
+        "method": "GET",
+        "url": "https://openrouter.ai/api/v1/key",
+        "timeout": 15.0,
         "key_sha256": hashlib.sha256(key.encode()).hexdigest(),
     }]
 
@@ -851,15 +858,45 @@ def test_key_check_without_a_key_is_missing_api_key(spawn, topics_dir, tmp_path)
     _configure(sc, topics_dir)
     sc.result("configure", {"api_key": None})
     assert sc.error("key.check")["code"] == "missing_api_key"
-    assert sc.error("key.check", {"api_key": "sk-ant-nope-0123456789abc"})["code"] == "invalid_params"
+    assert sc.error("key.check", {"api_key": "sk-or-v1-nope-0123456789abc"})["code"] == "invalid_params"
     assert sc.close() == 0
     assert not record.exists()  # nothing was sent anywhere
+
+
+def test_configure_refuses_an_anthropic_key_without_echoing_it(spawn, topics_dir, tmp_path):
+    record = tmp_path / "calls.jsonl"
+    sc = spawn(env={"FAKE_RECORD": str(record)})
+    anthropic_key = f"sk-ant-api03-{uuid.uuid4().hex}{uuid.uuid4().hex}"
+    error = sc.error("configure", {"api_key": anthropic_key, "topics_dir": str(topics_dir)})
+    assert error["code"] == "invalid_params"
+    assert "Anthropic keys no longer work" in error["message"]
+    assert anthropic_key not in json.dumps(error)
+    # Nothing changed: there is still no key, and nothing was sent anywhere.
+    sc.result("configure", {"topics_dir": str(topics_dir)})
+    assert sc.error("key.check")["code"] == "missing_api_key"
+    assert sc.close() == 0
+    assert anthropic_key.encode() not in sc.stdout
+    assert anthropic_key not in sc.stderr
+    assert not record.exists()
+
+
+@pytest.mark.parametrize("model, ok", [
+    ("anthropic/claude-opus-4.6", True),
+    ("openai/gpt-test:free", True),
+    ("~openai/gpt-sol-latest", True),
+    ("openrouter/auto", True),
+    ("/leading-slash", False),
+    ("has space/model", False),
+    ("a" * 129, False),
+])
+def test_configure_accepts_openrouter_model_ids(model, ok):
+    assert bool(server._MODEL_RE.fullmatch(model)) is ok
 
 
 def test_key_check_works_in_fake_mode(spawn, topics_dir):
     sc = spawn(argv=["-m", "adversarial_wiki.server", "--fake"])
     _configure(sc, topics_dir, key="fake-mode-placeholder-key-000")
-    assert sc.result("key.check") == {"valid": True, "model": "claude-opus-4-6"}
+    assert sc.result("key.check") == {"valid": True, "model": "anthropic/claude-opus-4.6"}
     assert sc.close() == 0
 
 
@@ -878,31 +915,19 @@ def test_redactor_blanks_every_key_it_has_seen():
 
 
 def test_error_mapping_for_typed_exceptions():
-    import anthropic
-
-    try:  # anthropic>=2 is built on httpx2; older releases use httpx
-        import httpx2 as httpx
-    except ImportError:  # pragma: no cover
-        import httpx
-
     from adversarial_wiki import errors
 
-    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
-
-    def wrapped(cause: Exception) -> errors.LLMError:
-        try:
-            raise errors.LLMError(f"Anthropic API request failed: {cause}") from cause
-        except errors.LLMError as exc:
-            return exc
-
-    forbidden = anthropic.PermissionDeniedError(
-        "forbidden", response=httpx.Response(403, request=request), body=None)
-    timeout = anthropic.APITimeoutError(request=request)
+    forbidden = errors.LLMError("OpenRouter refused the request (403).", status=403)
+    timeout = errors.LLMError("OpenRouter did not answer in time.", kind="network", timeout=True)
+    auth = errors.LLMError("rejected", kind="auth", status=401)
+    rate = errors.LLMError("slow", kind="rate_limit", status=429, retry_after=9)
     cases = [
         (errors.Cancelled(), "cancelled"),
         (errors.MissingApiKey("x"), "missing_api_key"),
-        (wrapped(forbidden), "llm_error"),
-        (wrapped(timeout), "network_error"),
+        (forbidden, "llm_error"),
+        (timeout, "network_error"),
+        (auth, "invalid_api_key"),
+        (rate, "rate_limited"),
         (errors.LLMError("no text"), "llm_error"),
         (errors.InvalidTopicName("bad"), "invalid_topic_name"),
         (errors.TopicLocked("held"), "topic_busy"),
@@ -917,8 +942,13 @@ def test_error_mapping_for_typed_exceptions():
     ]
     for exc, code in cases:
         assert server.error_from_exception(exc).code == code, exc
-    assert server.error_from_exception(wrapped(forbidden)).data == {"status": 403}
-    assert server.error_from_exception(wrapped(timeout)).data == {"timeout": True}
+    assert server.error_from_exception(forbidden).data == {"status": 403}
+    assert server.error_from_exception(forbidden).message == "OpenRouter refused the request (403)."
+    assert server.error_from_exception(timeout).data == {"timeout": True}
+    assert server.error_from_exception(auth).data == {"status": 401}
+    assert "OpenRouter rejected the API key" in server.error_from_exception(auth).message
+    assert server.error_from_exception(rate).data == {"status": 429, "retry_after": 9}
+    assert server.error_from_exception(errors.LLMError("no text")).data == {}
     # Internal errors never expose the exception text.
     assert "boom" not in server.error_from_exception(RuntimeError("boom")).message
 

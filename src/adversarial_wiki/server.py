@@ -31,7 +31,7 @@ Output hygiene, enforced by :func:`run`:
 - Logs go to stderr. The API key given to ``configure`` is held in memory
   only, and every byte written to stdout or stderr passes through a filter
   that replaces it with ``[redacted]``. It is never echoed in results or
-  error payloads. ``ANTHROPIC_API_KEY`` from the environment is ignored
+  error payloads. ``OPENROUTER_API_KEY`` from the environment is ignored
   (removed at start-up): the desktop app supplies the key explicitly.
 """
 
@@ -101,14 +101,16 @@ SHUTDOWN_GRACE_SECONDS = 5.0
 
 _SIDES = ("pro", "con")
 _SOURCE_SUFFIXES = frozenset({".md", ".txt", ".url"})  # same as sources.SUPPORTED_SUFFIXES
-_MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}")
-# Anthropic keys look like ``sk-ant-api03-...``. Keeping keys to these
-# characters (and not too short) also keeps redaction from ever touching the
-# JSON syntax of a protocol line.
+# OpenRouter model ids: ``author/slug`` with an optional ``:variant``, and a
+# leading ``~`` for the catalog's "latest" aliases.
+_MODEL_RE = re.compile(r"[A-Za-z0-9~][A-Za-z0-9._:@/-]{0,127}")
+# OpenRouter keys look like ``sk-or-v1-`` plus 64 hex digits. Keeping keys to
+# these characters (and not too short) also keeps redaction from ever
+# touching the JSON syntax of a protocol line.
 _API_KEY_RE = re.compile(r"[A-Za-z0-9_-]{20,512}")
 _MAX_FILENAME_LENGTH = 200
 _MAX_PATH_LENGTH = 4096
-_API_KEY_ENV_VAR = "ANTHROPIC_API_KEY"  # same as llm.API_KEY_ENV_VAR
+_API_KEY_ENV_VAR = "OPENROUTER_API_KEY"  # same as llm.API_KEY_ENV_VAR
 
 # ---------------------------------------------------------------------------
 # Error codes (docs/sidecar-protocol.md lists each one)
@@ -280,35 +282,33 @@ class EventReporter:
 # ---------------------------------------------------------------------------
 
 def _llm_error(exc: LLMError) -> ProtocolError:
-    cause = exc.__cause__
-    if cause is not None and type(cause).__module__.split(".")[0] == "anthropic":
-        import anthropic
-
-        status = getattr(cause, "status_code", None)
-        if isinstance(cause, anthropic.AuthenticationError):
-            return ProtocolError(
-                INVALID_API_KEY,
-                "Anthropic rejected the API key (401). Check the key in Settings.",
-                {"status": 401},
-            )
-        if isinstance(cause, anthropic.RateLimitError):
-            data: dict[str, Any] = {"status": 429}
-            retry_after = cause.response.headers.get("retry-after") if cause.response else None
-            if retry_after and retry_after.strip().isdigit():
-                data["retry_after"] = int(retry_after.strip())
-            return ProtocolError(
-                RATE_LIMITED,
-                "Anthropic's rate limit was reached (429). Wait a minute, then try again.",
-                data,
-            )
-        if isinstance(cause, anthropic.APIConnectionError):
-            return ProtocolError(
-                NETWORK_ERROR,
-                "Could not reach the Anthropic API. Check the internet connection, then try again.",
-                {"timeout": isinstance(cause, anthropic.APITimeoutError)},
-            )
-        if isinstance(status, int):
-            return ProtocolError(LLM_ERROR, str(exc), {"status": status})
+    # LLMError messages are fixed sentences from llm.py, never upstream text.
+    kind = getattr(exc, "kind", "error")
+    status = getattr(exc, "status", None)
+    if kind == "auth":
+        return ProtocolError(
+            INVALID_API_KEY,
+            f"OpenRouter rejected the API key ({status or 401}). Check the key in Settings.",
+            {"status": status or 401},
+        )
+    if kind == "rate_limit":
+        data: dict[str, Any] = {"status": 429}
+        retry_after = getattr(exc, "retry_after", None)
+        if isinstance(retry_after, int):
+            data["retry_after"] = retry_after
+        return ProtocolError(
+            RATE_LIMITED,
+            "OpenRouter's rate limit was reached (429). Wait a minute, then try again.",
+            data,
+        )
+    if kind == "network":
+        return ProtocolError(
+            NETWORK_ERROR,
+            "Could not reach OpenRouter. Check the internet connection, then try again.",
+            {"timeout": bool(getattr(exc, "timeout", False))},
+        )
+    if isinstance(status, int):
+        return ProtocolError(LLM_ERROR, str(exc), {"status": status})
     return ProtocolError(LLM_ERROR, str(exc))
 
 
@@ -320,7 +320,7 @@ def error_from_exception(exc: BaseException) -> ProtocolError:
         return ProtocolError(CANCELLED, "Cancelled.")
     if isinstance(exc, MissingApiKey):
         return ProtocolError(
-            MISSING_API_KEY, "No Anthropic API key is configured. Add your key in Settings."
+            MISSING_API_KEY, "No OpenRouter API key is configured. Add your key in Settings."
         )
     if isinstance(exc, LLMError):
         return _llm_error(exc)
@@ -783,6 +783,8 @@ class Server:
             "model": ((str, type(None)), False),
             "topics_dir": ((str, type(None)), False),
         })
+        from adversarial_wiki import llm
+
         # Validate everything before changing anything.
         new_key = self._api_key
         if "api_key" in params:
@@ -792,13 +794,20 @@ class Server:
                 raise _invalid_params(
                     "Parameter 'api_key' must be 20 to 512 letters, digits, '-' or '_'.", "api_key",
                 )
+            if key and llm.is_anthropic_key(key):
+                self._redactor.add(key)
+                raise _invalid_params(
+                    "Parameter 'api_key' is an Anthropic key; Anthropic keys no longer work. "
+                    "Use an OpenRouter key.", "api_key",
+                )
             new_key = key or None
         new_model = self._model
         if "model" in params:
             model = (params["model"] or "").strip()
             if model and not _MODEL_RE.fullmatch(model):
                 raise _invalid_params(
-                    "Parameter 'model' must be a model id such as 'claude-opus-4-6'.", "model",
+                    "Parameter 'model' must be an OpenRouter model id such as "
+                    "'anthropic/claude-opus-4.6'.", "model",
                 )
             new_model = model or None
         new_topics_dir = self._topics_dir
@@ -813,8 +822,6 @@ class Server:
 
         if new_key:
             self._redactor.add(new_key)
-        from adversarial_wiki import llm
-
         self._api_key, self._model, self._topics_dir = new_key, new_model, new_topics_dir
         llm.configure(api_key=new_key, model=new_model)
         logger.info("configured (api key set=%s, model=%s)", new_key is not None, llm.get_model())
@@ -832,7 +839,7 @@ class Server:
             if self._closing:
                 raise ProtocolError(SHUTTING_DOWN, "The helper is shutting down.")
         if self._api_key is None:
-            # Answered at once: there is nothing to send to Anthropic.
+            # Answered at once: there is nothing to send to OpenRouter.
             raise error_from_exception(MissingApiKey("no key configured"))
 
         def run() -> None:
@@ -1292,7 +1299,7 @@ def run(verbosity: int = 0, *, fake: bool = False, fake_delay: float = 0.0) -> i
     Args:
         verbosity: 0 logs warnings, 1 adds info, 2 or more adds debug. Logs
             always go to stderr.
-        fake: Replace the Anthropic client, web search and page fetch with
+        fake: Replace the OpenRouter client, web search and page fetch with
             the offline fakes in :mod:`adversarial_wiki.fakes`. For smoke
             tests of the packaged app only; off by default.
         fake_delay: Seconds each fake model call takes (fake mode only).
