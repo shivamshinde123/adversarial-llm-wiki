@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
 import { keptNote } from '../src/main/compile-service.ts';
-import { COMPILE_SCREEN_MESSAGES } from '../src/renderer/compile-screen.ts';
+import { COMPILE_SCREEN_MESSAGES, STAGE_LABEL } from '../src/renderer/compile-screen.ts';
 import { DEBATE_SCREEN_MESSAGES } from '../src/renderer/debate-screen.ts';
 import { HEALTH_MESSAGES } from '../src/renderer/health-screen.ts';
 import { LIBRARY_MESSAGES, MODE_LABEL } from '../src/renderer/library.ts';
@@ -71,6 +71,7 @@ describe('plain language in the primary UI', () => {
     check(messages(LIBRARY_MESSAGES), 'library');
     check(Object.values(MODE_LABEL), 'library');
     check(messages(COMPILE_SCREEN_MESSAGES), 'Sources and building');
+    check(Object.values(STAGE_LABEL), 'Sources and building');
     check(messages(DEBATE_SCREEN_MESSAGES), 'Past debates');
     check(messages(HEALTH_MESSAGES), 'Check for issues');
     check(messages(SPLIT_MESSAGES), 'Both sides');

@@ -10,7 +10,7 @@ import { COMPILE_MESSAGES, SOURCE_REJECTION_MESSAGES, type CompileResult } from 
 import { IPC_CHANNELS, type IpcChannel } from '../src/shared/ipc-contract.ts';
 import { createRendererApi } from '../src/shared/renderer-api.ts';
 import type { SourceFile, TopicDetail } from '../src/shared/topics-contract.ts';
-import { COMPILE_SCREEN_MESSAGES, CompileScreen } from '../src/renderer/compile-screen.ts';
+import { COMPILE_SCREEN_MESSAGES, CompileScreen, STAGE_LABEL } from '../src/renderer/compile-screen.ts';
 
 const HTML = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
 
@@ -172,6 +172,8 @@ describe('Sources and building screen', () => {
     assert.equal($<HTMLButtonElement>('choose-pro').disabled, true);
 
     emit({ topic: 'remote-work', kind: 'stage', side: 'pro', name: 'compile', message: 'Compiling wiki from 1 source(s)...' });
+    // The side's progress line names the stage plainly; the step log keeps the core's text.
+    assert.equal(text('progress-text-pro'), STAGE_LABEL['compile']);
     emit({ topic: 'remote-work', kind: 'progress', side: 'pro', name: 'compile', current: 2, total: 5 });
     emit({ topic: 'remote-work', kind: 'progress', side: 'pro', name: 'articles', current: 1, total: 3 });
     emit({ topic: 'remote-work', kind: 'warning', side: 'con', message: 'could not fetch https://evil.test/<script>alert(1)</script>' });
@@ -266,7 +268,7 @@ describe('Sources and building screen', () => {
   });
 
   it('a never-compiled topic offers both modes, and a running compile survives switching topics', async () => {
-    const { dom, screen, emit, $, doc } = setup();
+    const { dom, screen, emit, $, doc, text } = setup();
     screen.show(topic('fresh', null));
     assert.equal($('compile-mode-choice').hidden, false);
     assert.equal($('compile-auto').hidden, false);
@@ -286,6 +288,7 @@ describe('Sources and building screen', () => {
     screen.show(topic('busy-one', 'auto'));
     assert.equal($('compile-cancel').hidden, false);
     assert.deepEqual([...doc.querySelectorAll('#compile-log li')].map((li) => li.textContent), ['Side A: Generating search queries...']);
+    assert.equal(text('progress-text-pro'), STAGE_LABEL['queries']);
     assert.equal(screen.isRunning('BUSY-ONE'), true);
   });
 });

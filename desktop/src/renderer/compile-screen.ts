@@ -39,6 +39,14 @@ const STEP_LABEL: Readonly<Record<number, string>> = {
   5: 'checking for contradictions',
 };
 
+/** Each side's progress line for the core's stages before step 1; the step log keeps the core's own text. */
+export const STAGE_LABEL: Readonly<Record<string, string>> = Object.freeze({
+  queries: 'Choosing what to search for',
+  search: 'Searching the web',
+  fetch: 'Reading the pages it found',
+  compile: 'Starting to build the wiki',
+});
+
 export const COMPILE_SCREEN_MESSAGES = Object.freeze({
   offline: 'You are offline, so building is off. You can still add and remove sources.',
   noKey: 'No API key is set, so building is off. Add your OpenRouter API key in Settings.',
@@ -409,11 +417,14 @@ export class CompileScreen {
           progress.state = 'done';
           progress.step = 5;
           progress.text = 'Done: the new wiki has replaced the old one';
-        } else if (progress.state === 'waiting') {
-          progress.state = 'working';
-          progress.text = event.message ?? 'Working';
-        } else if (progress.step === 0 && event.message) {
-          progress.text = event.message;
+        } else {
+          const label = event.name === null ? undefined : STAGE_LABEL[event.name];
+          if (progress.state === 'waiting') {
+            progress.state = 'working';
+            progress.text = label ?? 'Working';
+          } else if (progress.step === 0) {
+            progress.text = label ?? progress.text;
+          }
         }
       }
       if (event.message) this.#log(state, prefix(side) + event.message, 'info');
