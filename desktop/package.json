@@ -23,7 +23,8 @@
     "package:dir": "npm run build && electron-builder --dir --publish never",
     "package:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "verify:fuses": "node scripts/verify-fuses.mjs",
-    "screenshot": "node scripts/capture-screenshot.mjs"
+    "screenshot": "node scripts/capture-screenshot.mjs",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "devDependencies": {
     "@electron/fuses": "2.1.3",

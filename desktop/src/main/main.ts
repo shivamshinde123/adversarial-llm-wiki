@@ -13,6 +13,7 @@ import type { CompileEvent } from '../shared/compile-contract.ts';
 import type { DebateEvent } from '../shared/debate-contract.ts';
 import { IPC_CONTRACT_VERSION, IPC_EVENT_CHANNELS, type AppInfo } from '../shared/ipc-contract.ts';
 import { SOURCE_EXTENSIONS } from '../shared/topics-contract.ts';
+import { windowIconPath } from './app-icon.ts';
 import { CompileService } from './compile-service.ts';
 import { DebateService } from './debate-service.ts';
 import { createExternalLinkOpener } from './external-links.ts';
@@ -37,6 +38,7 @@ const selfCheckOutput = testHook.mode === 'self-check' ? testHook.output : null;
 const allowDevTools = !app.isPackaged && testHook.mode === 'none';
 const rendererRoot = path.join(__dirname, '..', 'renderer');
 const preloadPath = path.join(__dirname, '..', 'preload', 'preload.cjs');
+const windowIcon = windowIconPath(__dirname, process.platform);
 
 const trustedWebContentsIds = new Set<number>();
 let mainWindow: BrowserWindow | null = null;
@@ -185,6 +187,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 560,
     show: false,
     title: 'Adversarial Wiki',
+    icon: windowIcon,
     backgroundColor: '#f7f7f5',
     autoHideMenuBar: true,
     webPreferences: secureWebPreferences(preloadPath, allowDevTools),

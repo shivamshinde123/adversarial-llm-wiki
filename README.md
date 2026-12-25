@@ -1,3 +1,5 @@
+<img src="desktop/assets/icon/icon.svg" alt="Adversarial Wiki icon: a circle split into a gray half and a tan half" width="72" height="72">
+
 # Adversarial Wiki
 
 [![Python tests](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/python-tests.yml/badge.svg?branch=master)](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/python-tests.yml?query=branch%3Amaster)

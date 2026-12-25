@@ -174,6 +174,25 @@ def test_accessibility_and_motion():
     assert re.search(r"@media \(max-width: 640px\)\s*{[^@]*\.halves\s*{\s*grid-template-columns: minmax\(0, 1fr\);", CSS)
 
 
+def test_favicons():
+    """The app icon (issue #63): an SVG favicon, an .ico fallback and an Apple touch icon,
+    all in site/ so the publish step, which copies site/ as it is, serves them."""
+    icons = {
+        (attrs.get("rel"), attrs.get("href"), attrs.get("type"))
+        for tag, attrs in _parsed().tags
+        if tag == "link" and attrs.get("rel") in {"icon", "apple-touch-icon"}
+    }
+    assert icons == {
+        ("icon", "favicon.svg", "image/svg+xml"),
+        ("icon", "favicon.ico", None),
+        ("apple-touch-icon", "apple-touch-icon.png", None),
+    }
+    assert (SITE / "favicon.svg").read_bytes() == (REPO / "desktop" / "assets" / "icon" / "icon.svg").read_bytes()
+    assert (SITE / "favicon.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
+    assert (SITE / "apple-touch-icon.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    assert "cp -R site _site" in WORKFLOW
+
+
 def test_publish_workflow_only_fast_forwards_gh_pages():
     assert re.search(r"^permissions:\n  contents: read$", WORKFLOW, re.M)
     assert WORKFLOW.count("contents: write") == 1
