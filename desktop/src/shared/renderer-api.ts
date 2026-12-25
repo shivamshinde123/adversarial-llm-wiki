@@ -6,7 +6,27 @@
  * get back.
  */
 import {
+  displayName,
+  normalizeStance,
+  parseAddSourcesResult,
+  parseCancelCompileResult,
+  parseCompileEvent,
+  parseCompileRequest,
+  parseCompileResult,
+  parseRemoveSourceResult,
+  parseSourcePath,
+  MAX_FILES_PER_ADD,
+  type AddSourcesResult,
+  type CancelCompileResult,
+  type CompileEvent,
+  type CompileRequest,
+  type CompileResult,
+  type RejectedSource,
+  type RemoveSourceResult,
+} from './compile-contract.ts';
+import {
   IPC_CHANNELS,
+  IPC_EVENT_CHANNELS,
   IpcValidationError,
   parseAppInfo,
   parseExternalUrl,
@@ -14,6 +34,7 @@ import {
   parseOpenLogsResult,
   type AppInfo,
   type IpcChannel,
+  type IpcEventChannel,
   type OpenExternalResult,
   type OpenLogsResult,
 } from './ipc-contract.ts';
@@ -35,6 +56,7 @@ import {
   parsePageName,
   parsePageResult,
   parseSide,
+  parseSourceFileName,
   parseTopicGetResult,
   parseTopicList,
   parseTopicNameArg,
@@ -88,11 +110,105 @@ export interface WikiApi {
     /** Runs the offline wiki checks and says whether each side passed. */
     readonly lint: (topic: string) => Promise<LintStatus>;
   };
+  readonly sources: {
+    /**
+     * Copies dropped files into `raw/<side>/`. Takes the `File` objects of a
+     * drop: the preload resolves only the paths the operating system gave
+     * the page, and the main process checks each one is a regular `.md`,
+     * `.txt` or `.url` file before copying it.
+     */
+    readonly add: (topic: string, side: WikiSide, files: ArrayLike<File>) => Promise<AddSourcesResult>;
+    /** Lets the owner pick source files in a dialog the main process shows, then copies them. */
+    readonly choose: (topic: string, side: WikiSide) => Promise<AddSourcesResult>;
+    readonly remove: (topic: string, side: WikiSide, filename: string) => Promise<RemoveSourceResult>;
+  };
+  readonly compile: {
+    /** Compiles both wikis; resolves when the compile ends, with plain messages for every failure. */
+    readonly start: (topic: string, request: CompileRequest) => Promise<CompileResult>;
+    /** Asks the running compile of a topic to stop at its next step. */
+    readonly cancel: (topic: string) => Promise<CancelCompileResult>;
+    /** Calls `listener` with each step of every running compile; returns a function that unsubscribes. */
+    readonly onEvent: (listener: (event: CompileEvent) => void) => () => void;
+  };
 }
 
 export type Invoke = (channel: IpcChannel, ...args: unknown[]) => Promise<unknown>;
 
-export function createRendererApi(invoke: Invoke): WikiApi {
+/** What only the preload can do: resolve a dropped file's path, and listen for main-process events. */
+export interface PreloadBridge {
+  /** `webUtils.getPathForFile`: '' for a file the operating system did not provide. */
+  readonly pathForFile?: (file: File) => string;
+  /** Subscribes to an event channel; returns a function that unsubscribes. */
+  readonly subscribe?: (channel: IpcEventChannel, handler: (payload: unknown) => void) => () => void;
+}
+
+function fileName(file: unknown): string {
+  try {
+    return displayName((file as { name?: unknown } | null)?.name);
+  } catch {
+    return 'file';
+  }
+}
+
+export function createRendererApi(invoke: Invoke, bridge: PreloadBridge = {}): WikiApi {
+  const addFiles = async (topic: string, side: WikiSide, files: ArrayLike<File>): Promise<AddSourcesResult> => {
+    const name = parseTopicNameArg(topic);
+    const checkedSide = parseSide(side);
+    const count = typeof files?.length === 'number' ? files.length : -1;
+    if (count < 1) throw new IpcValidationError('Expected one or more files');
+    const all = Array.from({ length: Math.min(count, MAX_FILES_PER_ADD + 1) }, (_, i) => files[i]);
+    const rejected: RejectedSource[] = [];
+    if (count > MAX_FILES_PER_ADD) {
+      rejected.push({ name: `${count} files`, reason: 'too_many' });
+      return Object.freeze({ found: true, added: Object.freeze([]), rejected: Object.freeze(rejected) });
+    }
+    const paths: string[] = [];
+    for (const file of all) {
+      let resolved = '';
+      try {
+        resolved = bridge.pathForFile?.(file as File) ?? '';
+        if (resolved !== '') parseSourcePath(resolved);
+      } catch {
+        resolved = '';
+      }
+      // A file made by script, or pasted from a web page, has no path on disk.
+      if (resolved === '') rejected.push({ name: fileName(file), reason: 'not_a_file' });
+      else paths.push(resolved);
+    }
+    if (paths.length === 0) {
+      return Object.freeze({ found: true, added: Object.freeze([]), rejected: Object.freeze(rejected) });
+    }
+    const result = parseAddSourcesResult(await invoke(IPC_CHANNELS.sourcesAdd, name, checkedSide, paths));
+    if (!result.found || rejected.length === 0) return result;
+    return Object.freeze({ found: true, added: result.added, rejected: Object.freeze([...rejected, ...result.rejected]) });
+  };
+
+  const onEvent = (listener: (event: CompileEvent) => void): (() => void) => {
+    if (typeof listener !== 'function') throw new IpcValidationError('Expected a listener function');
+    const subscribe = bridge.subscribe;
+    if (subscribe === undefined) return () => {};
+    let active = true;
+    const unsubscribe = subscribe(IPC_EVENT_CHANNELS.compileEvent, (payload) => {
+      if (!active) return;
+      let event: CompileEvent;
+      try {
+        event = parseCompileEvent(payload);
+      } catch {
+        return; // A malformed event is dropped, never passed on.
+      }
+      try {
+        listener(event);
+      } catch {
+        // A failing listener must not break the others.
+      }
+    });
+    return () => {
+      if (!active) return;
+      active = false;
+      unsubscribe();
+    };
+  };
+
   return Object.freeze({
     app: Object.freeze({
       getInfo: async (): Promise<AppInfo> => parseAppInfo(await invoke(IPC_CHANNELS.appGetInfo)),
@@ -148,6 +264,29 @@ export function createRendererApi(invoke: Invoke): WikiApi {
       },
       lint: async (topic: string): Promise<LintStatus> =>
         parseLintStatus(await invoke(IPC_CHANNELS.topicsLint, parseTopicNameArg(topic))),
+    }),
+    sources: Object.freeze({
+      add: addFiles,
+      choose: async (topic: string, side: WikiSide): Promise<AddSourcesResult> =>
+        parseAddSourcesResult(await invoke(IPC_CHANNELS.sourcesChoose, parseTopicNameArg(topic), parseSide(side))),
+      remove: async (topic: string, side: WikiSide, filename: string): Promise<RemoveSourceResult> => {
+        const name = parseSourceFileName(filename);
+        if (name === null) throw new IpcValidationError('Invalid source file name');
+        return parseRemoveSourceResult(await invoke(IPC_CHANNELS.sourcesRemove, parseTopicNameArg(topic), parseSide(side), name));
+      },
+    }),
+    compile: Object.freeze({
+      start: async (topic: string, request: CompileRequest): Promise<CompileResult> => {
+        const checked = parseCompileRequest({
+          mode: request?.mode,
+          proStance: normalizeStance(request?.proStance),
+          conStance: normalizeStance(request?.conStance),
+        });
+        return parseCompileResult(await invoke(IPC_CHANNELS.compileStart, parseTopicNameArg(topic), { ...checked }));
+      },
+      cancel: async (topic: string): Promise<CancelCompileResult> =>
+        parseCancelCompileResult(await invoke(IPC_CHANNELS.compileCancel, parseTopicNameArg(topic))),
+      onEvent,
     }),
   });
 }

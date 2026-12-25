@@ -96,7 +96,7 @@ describe('helper reply parsing', () => {
       path: 'C:\\Users\\owner\\topics\\remote-work',
       sides: {
         pro: { compiled: true, pages: ['index.md', 'log.md', 'x.md', '../evil.md'], has_sources_json: false, sources: [] },
-        con: { compiled: true, pages: [], has_sources_json: false, sources: [{ filename: 'a.md', size: 3 }] },
+        con: { compiled: true, pages: [], has_sources_json: false, sources: [{ filename: 'a.md', size: 3 }, { filename: '../b.md', size: 1 }, { filename: 'c.pdf', size: 1 }] },
       },
     });
     assert.deepEqual(detail, {
@@ -106,7 +106,11 @@ describe('helper reply parsing', () => {
       lastCompiled: '2026-04-08T12:00:00Z',
       debates: 1,
       busy: false,
-      sides: { pro: { compiled: true, pages: ['index.md', 'log.md', 'x.md'] }, con: { compiled: true, pages: [] } },
+      sides: {
+        pro: { compiled: true, pages: ['index.md', 'log.md', 'x.md'], sources: [] },
+        // Source names the helper would refuse to remove are left out.
+        con: { compiled: true, pages: [], sources: [{ filename: 'a.md', size: 3 }] },
+      },
     });
     assert.equal(JSON.stringify(detail).includes('Users'), false);
   });

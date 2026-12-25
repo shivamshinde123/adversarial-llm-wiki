@@ -58,7 +58,7 @@ function fixtureInvoke(options: { failList?: boolean; failPage?: string } = {}) 
         if (fresh) return { found: true, topic: { ...fresh, sides: { pro: { compiled: false, pages: [] }, con: { compiled: false, pages: [] } } } };
         if (!readdirSync(TOPICS).includes(name)) return { found: false };
         const s = summary(name);
-        const side = (sd: WikiSide) => ({ compiled: s.compiled[sd], pages: pagesOf(path.join(TOPICS, name, 'wiki', sd)) });
+        const side = (sd: WikiSide) => ({ compiled: s.compiled[sd], pages: pagesOf(path.join(TOPICS, name, 'wiki', sd)), sources: [] });
         return { found: true, topic: { ...s, sides: { pro: side('pro'), con: side('con') } } satisfies TopicDetail };
       }
       case IPC_CHANNELS.topicsReadPage: {

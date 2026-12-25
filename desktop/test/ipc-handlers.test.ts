@@ -13,6 +13,7 @@ import {
   type SettingsHandlers,
 } from '../src/main/ipc.ts';
 import type { TopicsHandlers } from '../src/main/topics-service.ts';
+import type { CompileHandlers } from '../src/main/compile-service.ts';
 import type { TopicSummary } from '../src/shared/topics-contract.ts';
 
 const TRUSTED_ID = 7;
@@ -83,6 +84,23 @@ function fakeTopics(calls: Array<[string, unknown]>, fail = false): TopicsHandle
   };
 }
 
+/** Records every call; `fail` makes every method throw an error full of detail. */
+function fakeCompile(calls: Array<[string, unknown]>, fail = false): CompileHandlers {
+  const run = async <T>(name: string, arg: unknown, value: T): Promise<T> => {
+    calls.push([name, arg]);
+    if (fail) throw new Error("EACCES: permission denied, open 'C:\\Users\\owner\\Desktop\\notes.md'");
+    return value;
+  };
+  const none = { found: true as const, added: [], rejected: [] };
+  return {
+    addSources: (topic, side, paths) => run('addSources', [topic, side, paths], none),
+    chooseSources: (topic, side) => run('chooseSources', [topic, side], none),
+    removeSource: (topic, side, filename) => run('removeSource', [topic, side, filename], { found: true as const, removed: true as const }),
+    start: (topic, request) => run('start', [topic, request], { ok: true as const, sides: { pro: 'compiled' as const, con: 'compiled' as const } }),
+    cancel: (topic) => run('cancel', topic, { cancelling: true }),
+  };
+}
+
 interface FrameSpec {
   readonly url: string;
   readonly origin: string;
@@ -100,6 +118,7 @@ function setup(options: { fail?: boolean } = {}) {
   const opened: string[] = [];
   const settingsCalls: Array<[string, unknown]> = [];
   const topicsCalls: Array<[string, unknown]> = [];
+  const compileCalls: Array<[string, unknown]> = [];
   let logsOpened = 0;
   const handlers = createIpcHandlers({
     getAppInfo: () => APP_INFO,
@@ -114,12 +133,13 @@ function setup(options: { fail?: boolean } = {}) {
     },
     settings: fakeSettings(settingsCalls, options.fail),
     topics: fakeTopics(topicsCalls, options.fail),
+    compile: fakeCompile(compileCalls, options.fail),
     trustedWebContentsIds: new Set([TRUSTED_ID]),
     onRejected: (channel, reason) => rejected.push({ channel, reason }),
     onFailed: (channel, error) => failed.push({ channel, error }),
   });
   const call = (channel: IpcChannel, e: InvokeEventLike, ...args: unknown[]) => handlers.get(channel)!(e, ...args);
-  return { handlers, call, rejected, failed, opened, settingsCalls, topicsCalls, logsOpened: () => logsOpened };
+  return { handlers, call, rejected, failed, opened, settingsCalls, topicsCalls, compileCalls, logsOpened: () => logsOpened };
 }
 
 const isRejection = (error: unknown) =>
@@ -263,6 +283,11 @@ describe('settings IPC', () => {
       [IPC_CHANNELS.topicsCreate, ['remote-work', 'auto']],
       [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', 'index.md']],
       [IPC_CHANNELS.topicsLint, ['remote-work']],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', ['C:\\Users\\owner\\notes.md']]],
+      [IPC_CHANNELS.sourcesChoose, ['remote-work', 'con']],
+      [IPC_CHANNELS.sourcesRemove, ['remote-work', 'con', 'notes.md']],
+      [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'manual', proStance: null, conStance: null }]],
+      [IPC_CHANNELS.compileCancel, ['remote-work']],
     ];
     for (const [channel, args] of calls) {
       await assert.rejects(call(channel, event(), ...args), (error: Error) => {
@@ -292,6 +317,7 @@ describe('settings IPC', () => {
       },
       settings: fakeSettings([], true),
       topics: fakeTopics([], true),
+      compile: fakeCompile([], true),
       trustedWebContentsIds: new Set([TRUSTED_ID]),
       onFailed: () => {
         throw new Error('logger broke');
@@ -353,6 +379,64 @@ describe('topic library IPC', () => {
       await assert.rejects(call(channel, event(), ...args), isRejection, `${channel} ${JSON.stringify(args).slice(0, 80)}`);
     }
     assert.deepEqual(topicsCalls, []);
+    assert.equal(rejected.length, bad.length);
+  });
+});
+
+describe('sources and compile IPC', () => {
+  it('passes checked arguments to the compile service', async () => {
+    const { call, compileCalls, rejected } = setup();
+    await call(IPC_CHANNELS.sourcesAdd, event(), ' remote-work', 'pro', ['C:\\Users\\owner\\a.md', '/home/owner/b.txt']);
+    await call(IPC_CHANNELS.sourcesChoose, event(), 'remote-work', 'con');
+    await call(IPC_CHANNELS.sourcesRemove, event(), 'remote-work', 'con', 'links.URL');
+    await call(IPC_CHANNELS.compileStart, event(), 'remote-work', { mode: 'auto', proStance: '  it helps ', conStance: '' });
+    await call(IPC_CHANNELS.compileStart, event(), 'remote-work', { mode: 'manual' });
+    await call(IPC_CHANNELS.compileCancel, event(), 'remote-work');
+    assert.deepEqual(compileCalls, [
+      ['addSources', ['remote-work', 'pro', ['C:\\Users\\owner\\a.md', '/home/owner/b.txt']]],
+      ['chooseSources', ['remote-work', 'con']],
+      ['removeSource', ['remote-work', 'con', 'links.URL']],
+      ['start', ['remote-work', { mode: 'auto', proStance: 'it helps', conStance: null }]],
+      ['start', ['remote-work', { mode: 'manual', proStance: null, conStance: null }]],
+      ['cancel', 'remote-work'],
+    ]);
+    assert.equal(rejected.length, 0);
+  });
+
+  it('refuses malformed source and compile requests before the service sees them', async () => {
+    const { call, rejected, compileCalls } = setup();
+    const bad: Array<[IpcChannel, unknown[]]> = [
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro']],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', []]],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', 'C:\\a.md']],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', [42]]],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', ['']]],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', ['a\u0000.md']]],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', ['x'.repeat(5000)]]],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'pro', Array.from({ length: 101 }, (_, i) => `/f${i}.md`)]],
+      [IPC_CHANNELS.sourcesAdd, ['../x', 'pro', ['/a.md']]],
+      [IPC_CHANNELS.sourcesAdd, ['remote-work', 'both', ['/a.md']]],
+      [IPC_CHANNELS.sourcesChoose, ['remote-work']],
+      [IPC_CHANNELS.sourcesChoose, ['remote-work', 'pro', '/etc']],
+      [IPC_CHANNELS.sourcesRemove, ['remote-work', 'pro', '../secret.md']],
+      [IPC_CHANNELS.sourcesRemove, ['remote-work', 'pro', 'notes.pdf']],
+      [IPC_CHANNELS.sourcesRemove, ['remote-work', 'pro', '.env.md']],
+      [IPC_CHANNELS.sourcesRemove, ['remote-work', 'pro', 'aux.txt']],
+      [IPC_CHANNELS.compileStart, ['remote-work']],
+      [IPC_CHANNELS.compileStart, ['remote-work', 'manual']],
+      [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'semi' }]],
+      [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'manual', proStance: 'stances are auto only' }]],
+      [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'auto', proStance: 'x'.repeat(2001) }]],
+      [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'auto', proStance: 42 }]],
+      [IPC_CHANNELS.compileStart, ['remote-work', { mode: 'auto', topicsDir: '/etc' }]],
+      [IPC_CHANNELS.compileStart, ['CON', { mode: 'auto' }]],
+      [IPC_CHANNELS.compileCancel, []],
+      [IPC_CHANNELS.compileCancel, ['a/b']],
+    ];
+    for (const [channel, args] of bad) {
+      await assert.rejects(call(channel, event(), ...args), isRejection, `${channel} ${JSON.stringify(args).slice(0, 80)}`);
+    }
+    assert.deepEqual(compileCalls, []);
     assert.equal(rejected.length, bad.length);
   });
 });

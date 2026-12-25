@@ -118,18 +118,48 @@ export function validateTopicName(value: unknown): TopicNameCheck {
 }
 
 /**
+ * True for one portable file name as the helper's `_file_name_problem`
+ * accepts it: at most 200 characters, no surrounding whitespace, no path
+ * separator, leading dot, control character or `: * ? " < > |`, no trailing
+ * dot or space, and no Windows reserved name.
+ */
+export function isPortableFileName(value: unknown): value is string {
+  if (typeof value !== 'string' || value === '' || value !== pyStrip(value)) return false;
+  if ([...value].length > MAX_PAGE_NAME_LENGTH) return false;
+  if (value.includes('/') || value.includes('\\') || value === '.' || value === '..') return false;
+  if (value.startsWith('.') || hasControlCharacter(value)) return false;
+  if ([...WINDOWS_FORBIDDEN_CHARS].some((ch) => value.includes(ch))) return false;
+  if (value.endsWith('.') || value.endsWith(' ') || isReservedStem(value)) return false;
+  return true;
+}
+
+/**
  * Checks a wiki page file name as the helper's `wiki.read` does: one
  * portable file name ending in `.md`. Returns the name, or null.
  */
 export function parsePageName(value: unknown): string | null {
-  if (typeof value !== 'string' || value === '' || value !== pyStrip(value)) return null;
-  if ([...value].length > MAX_PAGE_NAME_LENGTH) return null;
-  if (value.includes('/') || value.includes('\\') || value === '.' || value === '..') return null;
-  if (value.startsWith('.') || hasControlCharacter(value)) return null;
-  if ([...WINDOWS_FORBIDDEN_CHARS].some((ch) => value.includes(ch))) return null;
-  if (value.endsWith('.') || value.endsWith(' ') || isReservedStem(value)) return null;
+  if (!isPortableFileName(value)) return null;
   if (!value.toLowerCase().endsWith('.md') || value.length < 4) return null;
   return value;
+}
+
+/** Source file types a manual topic takes, as the core's `SUPPORTED_SUFFIXES`. */
+export const SOURCE_EXTENSIONS: readonly string[] = Object.freeze(['.md', '.txt', '.url']);
+
+/** The extension of a file name, lower-cased, as Python's `Path.suffix` gives it; '' when none. */
+export function fileExtension(name: string): string {
+  const dot = name.lastIndexOf('.');
+  if (dot <= 0 || dot === name.length - 1) return '';
+  return name.slice(dot).toLowerCase();
+}
+
+/**
+ * Checks a source file name as the helper's `sources.add` does: one
+ * portable file name ending in `.md`, `.txt` or `.url`. Returns the name, or null.
+ */
+export function parseSourceFileName(value: unknown): string | null {
+  if (!isPortableFileName(value)) return null;
+  return SOURCE_EXTENSIONS.includes(fileExtension(value)) ? value : null;
 }
 
 // -- result shapes -------------------------------------------------------------
@@ -154,10 +184,19 @@ export interface TopicList {
   readonly topics: readonly TopicSummary[];
 }
 
+/** One manual source file in `raw/<side>/`. */
+export interface SourceFile {
+  readonly filename: string;
+  /** Size in bytes. */
+  readonly size: number;
+}
+
 export interface WikiSideInfo {
   readonly compiled: boolean;
   /** `.md` file names in `wiki/<side>/`, sorted; includes `index.md` and `log.md`. */
   readonly pages: readonly string[];
+  /** Source files in `raw/<side>/` (manual mode), sorted; empty in auto mode. */
+  readonly sources: readonly SourceFile[];
 }
 
 export interface TopicDetail extends TopicSummary {
@@ -304,13 +343,28 @@ export function parseTopicList(value: unknown): TopicList {
   return Object.freeze({ topics: Object.freeze(value['topics'].map(parseTopicSummary)) });
 }
 
+function parseSourceFiles(value: unknown): readonly SourceFile[] {
+  // Older replies and auto topics may have no list; that means no sources.
+  if (value === undefined || value === null) return Object.freeze([]);
+  if (!Array.isArray(value) || value.length > MAX_ITEMS) malformed('source list');
+  const files: SourceFile[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) malformed('source list');
+    // A file the helper lists but `sources.remove` would refuse is left out.
+    const filename = parseSourceFileName(item['filename']);
+    if (filename === null) continue;
+    files.push(Object.freeze({ filename, size: parseCount(item['size'], 'source list') }));
+  }
+  return Object.freeze(files);
+}
+
 function parseSideInfo(value: unknown): WikiSideInfo {
   if (!isRecord(value) || typeof value['compiled'] !== 'boolean' || !Array.isArray(value['pages'])) malformed('wiki side');
   const pages = value['pages'];
   if (pages.length > MAX_ITEMS) malformed('wiki side');
   // A file the helper lists but `wiki.read` would refuse is left out.
   const names = pages.filter((page): page is string => parsePageName(page) !== null);
-  return Object.freeze({ compiled: value['compiled'], pages: Object.freeze(names) });
+  return Object.freeze({ compiled: value['compiled'], pages: Object.freeze(names), sources: parseSourceFiles(value['sources']) });
 }
 
 export function parseTopicDetail(value: unknown): TopicDetail {
