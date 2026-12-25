@@ -1,0 +1,12 @@
+{
+  "sources": [
+    {
+      "url": "https://example.net/innovation-cost",
+      "title": "innovation-cost",
+      "used_in": [
+        "innovation-cost.md",
+        "prompt-injection-test.md"
+      ]
+    }
+  ]
+}

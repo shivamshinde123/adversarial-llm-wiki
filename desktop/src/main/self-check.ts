@@ -71,18 +71,20 @@ export async function runSelfCheck(ctx: SelfCheckContext): Promise<SelfCheckResu
         app: Object.keys(window.wiki.app),
         shell: Object.keys(window.wiki.shell),
         settings: Object.keys(window.wiki.settings),
+        topics: Object.keys(window.wiki.topics),
         frozen: Object.isFrozen(window.wiki) && Object.isFrozen(window.wiki.app) && Object.isFrozen(window.wiki.shell)
-          && Object.isFrozen(window.wiki.settings),
+          && Object.isFrozen(window.wiki.settings) && Object.isFrozen(window.wiki.topics),
         electron: typeof window.electron, ipcRenderer: typeof window.ipcRenderer
       })`,
     );
     const pass =
       JSON.stringify(shape) ===
       JSON.stringify({
-        top: ['app', 'shell', 'settings'],
+        top: ['app', 'shell', 'settings', 'topics'],
         app: ['getInfo', 'openLogs'],
         shell: ['openExternal'],
         settings: ['get', 'setApiKey', 'removeApiKey', 'testApiKey', 'chooseWorkspace', 'setModel'],
+        topics: ['list', 'get', 'create', 'readPage', 'lint'],
         frozen: true,
         electron: 'undefined',
         ipcRenderer: 'undefined',

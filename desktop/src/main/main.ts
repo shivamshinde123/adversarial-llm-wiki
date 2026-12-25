@@ -23,6 +23,7 @@ import { createRendererProtocolHandler } from './renderer-protocol.ts';
 import { runSelfCheck, writeSelfCheckReport } from './self-check.ts';
 import { SettingsService } from './settings-service.ts';
 import { SettingsStore } from './settings-store.ts';
+import { TopicsService } from './topics-service.ts';
 import { parseTestHook } from './test-hooks.ts';
 
 // CI-only switches; a normal launch (and any launch without the CI env var) ignores them.
@@ -267,6 +268,7 @@ if (!app.requestSingleInstanceLock()) {
           return failure === '';
         },
         settings: service,
+        topics: new TopicsService({ helper: () => helper, log: log.info }),
         trustedWebContentsIds,
         onRejected: (channel, reason) => log.warn(`[ipc] rejected ${channel}: ${reason}`),
         onFailed: (channel, error) => log.error(`[ipc] ${channel} failed: ${describe(error)}`),

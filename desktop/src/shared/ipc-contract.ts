@@ -6,7 +6,7 @@
  */
 
 /** Bumped whenever a channel, argument or result shape changes. */
-export const IPC_CONTRACT_VERSION = 2;
+export const IPC_CONTRACT_VERSION = 3;
 
 export const IPC_CHANNELS = Object.freeze({
   appGetInfo: 'app:get-info',
@@ -18,6 +18,11 @@ export const IPC_CHANNELS = Object.freeze({
   settingsTestApiKey: 'settings:test-api-key',
   settingsChooseWorkspace: 'settings:choose-workspace',
   settingsSetModel: 'settings:set-model',
+  topicsList: 'topics:list',
+  topicsGet: 'topics:get',
+  topicsCreate: 'topics:create',
+  topicsReadPage: 'topics:read-page',
+  topicsLint: 'topics:lint',
 } as const);
 
 export type IpcChannel = (typeof IPC_CHANNELS)[keyof typeof IPC_CHANNELS];

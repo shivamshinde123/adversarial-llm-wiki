@@ -12,6 +12,8 @@ import {
   type InvokeEventLike,
   type SettingsHandlers,
 } from '../src/main/ipc.ts';
+import type { TopicsHandlers } from '../src/main/topics-service.ts';
+import type { TopicSummary } from '../src/shared/topics-contract.ts';
 
 const TRUSTED_ID = 7;
 const APP_INFO: AppInfo = {
@@ -56,6 +58,31 @@ function fakeSettings(calls: Array<[string, unknown]>, fail = false): SettingsHa
   };
 }
 
+const SUMMARY: TopicSummary = {
+  name: 'remote-work',
+  mode: 'manual',
+  compiled: { pro: true, con: true },
+  lastCompiled: '2026-04-08T12:00:00Z',
+  debates: 0,
+  busy: false,
+};
+
+/** Records every call; `fail` makes every method throw an error full of detail. */
+function fakeTopics(calls: Array<[string, unknown]>, fail = false): TopicsHandlers {
+  const run = async <T>(name: string, arg: unknown, value: T): Promise<T> => {
+    calls.push([name, arg]);
+    if (fail) throw new Error("ENOENT: no such file, open 'C:\\Users\\owner\\topics\\remote-work\\wiki\\pro\\index.md'");
+    return value;
+  };
+  return {
+    list: () => run('list', undefined, { topics: [SUMMARY] }),
+    get: (topic) => run('get', topic, { found: false as const }),
+    create: (name, mode) => run('create', [name, mode], { created: true as const, topic: SUMMARY }),
+    readPage: (topic, side, page) => run('readPage', [topic, side, page], { found: false as const }),
+    lint: (topic) => run('lint', topic, { found: false as const }),
+  };
+}
+
 interface FrameSpec {
   readonly url: string;
   readonly origin: string;
@@ -72,6 +99,7 @@ function setup(options: { fail?: boolean } = {}) {
   const failed: Array<{ channel: IpcChannel; error: unknown }> = [];
   const opened: string[] = [];
   const settingsCalls: Array<[string, unknown]> = [];
+  const topicsCalls: Array<[string, unknown]> = [];
   let logsOpened = 0;
   const handlers = createIpcHandlers({
     getAppInfo: () => APP_INFO,
@@ -85,12 +113,13 @@ function setup(options: { fail?: boolean } = {}) {
       return true;
     },
     settings: fakeSettings(settingsCalls, options.fail),
+    topics: fakeTopics(topicsCalls, options.fail),
     trustedWebContentsIds: new Set([TRUSTED_ID]),
     onRejected: (channel, reason) => rejected.push({ channel, reason }),
     onFailed: (channel, error) => failed.push({ channel, error }),
   });
   const call = (channel: IpcChannel, e: InvokeEventLike, ...args: unknown[]) => handlers.get(channel)!(e, ...args);
-  return { handlers, call, rejected, failed, opened, settingsCalls, logsOpened: () => logsOpened };
+  return { handlers, call, rejected, failed, opened, settingsCalls, topicsCalls, logsOpened: () => logsOpened };
 }
 
 const isRejection = (error: unknown) =>
@@ -125,12 +154,13 @@ describe('IPC sender origin checks', () => {
 
   for (const [name, e] of untrusted) {
     it(`rejects IPC from an unexpected origin: ${name}`, async () => {
-      const { call, rejected, opened, settingsCalls, logsOpened } = setup();
+      const { call, rejected, opened, settingsCalls, topicsCalls, logsOpened } = setup();
       for (const channel of Object.values(IPC_CHANNELS)) {
         await assert.rejects(call(channel, e, 'https://example.com/'), isRejection);
       }
       assert.equal(opened.length, 0);
       assert.deepEqual(settingsCalls, []);
+      assert.deepEqual(topicsCalls, []);
       assert.equal(logsOpened(), 0);
       assert.deepEqual(
         rejected.map((r) => r.reason),
@@ -228,6 +258,11 @@ describe('settings IPC', () => {
       [IPC_CHANNELS.settingsChooseWorkspace, ['browse']],
       [IPC_CHANNELS.settingsSetModel, ['claude-x']],
       [IPC_CHANNELS.appOpenLogs, []],
+      [IPC_CHANNELS.topicsList, []],
+      [IPC_CHANNELS.topicsGet, ['remote-work']],
+      [IPC_CHANNELS.topicsCreate, ['remote-work', 'auto']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', 'index.md']],
+      [IPC_CHANNELS.topicsLint, ['remote-work']],
     ];
     for (const [channel, args] of calls) {
       await assert.rejects(call(channel, event(), ...args), (error: Error) => {
@@ -256,6 +291,7 @@ describe('settings IPC', () => {
         throw new Error('detail');
       },
       settings: fakeSettings([], true),
+      topics: fakeTopics([], true),
       trustedWebContentsIds: new Set([TRUSTED_ID]),
       onFailed: () => {
         throw new Error('logger broke');
@@ -268,5 +304,55 @@ describe('settings IPC', () => {
     const { call, logsOpened } = setup();
     assert.deepEqual(await call(IPC_CHANNELS.appOpenLogs, event()), { opened: true });
     assert.equal(logsOpened(), 1);
+  });
+});
+
+describe('topic library IPC', () => {
+  it('passes checked arguments to the topics service', async () => {
+    const { call, topicsCalls, rejected } = setup();
+    assert.deepEqual(await call(IPC_CHANNELS.topicsList, event()), { topics: [SUMMARY] });
+    await call(IPC_CHANNELS.topicsGet, event(), '  remote-work ');
+    await call(IPC_CHANNELS.topicsCreate, event(), 'CON', 'manual');
+    await call(IPC_CHANNELS.topicsReadPage, event(), 'remote-work', 'con', 'remote-pay.md');
+    await call(IPC_CHANNELS.topicsLint, event(), 'remote-work');
+    assert.deepEqual(topicsCalls, [
+      ['list', undefined],
+      ['get', 'remote-work'],
+      // A rule-breaking name reaches the service, which answers with the core's message.
+      ['create', ['CON', 'manual']],
+      ['readPage', ['remote-work', 'con', 'remote-pay.md']],
+      ['lint', 'remote-work'],
+    ]);
+    assert.equal(rejected.length, 0);
+  });
+
+  it('refuses unsafe topic names, pages, sides and modes before the service sees them', async () => {
+    const { call, rejected, topicsCalls } = setup();
+    const bad: Array<[IpcChannel, unknown[]]> = [
+      [IPC_CHANNELS.topicsList, ['extra']],
+      [IPC_CHANNELS.topicsGet, []],
+      [IPC_CHANNELS.topicsGet, ['../escape']],
+      [IPC_CHANNELS.topicsGet, ['CON']],
+      [IPC_CHANNELS.topicsGet, [42]],
+      [IPC_CHANNELS.topicsGet, ['a', 'b']],
+      [IPC_CHANNELS.topicsCreate, ['ok']],
+      [IPC_CHANNELS.topicsCreate, ['ok', 'semi-auto']],
+      [IPC_CHANNELS.topicsCreate, [{ name: 'ok' }, 'manual']],
+      [IPC_CHANNELS.topicsCreate, ['x'.repeat(5000), 'manual']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', '../../secret.md']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', 'C:\\Windows\\win.ini']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', 'notes.txt']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', '.hidden.md']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro', 'nul.md']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'both', 'index.md']],
+      [IPC_CHANNELS.topicsReadPage, ['../x', 'pro', 'index.md']],
+      [IPC_CHANNELS.topicsReadPage, ['remote-work', 'pro']],
+      [IPC_CHANNELS.topicsLint, ['a/b']],
+    ];
+    for (const [channel, args] of bad) {
+      await assert.rejects(call(channel, event(), ...args), isRejection, `${channel} ${JSON.stringify(args).slice(0, 80)}`);
+    }
+    assert.deepEqual(topicsCalls, []);
+    assert.equal(rejected.length, bad.length);
   });
 });
