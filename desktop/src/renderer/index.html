@@ -100,12 +100,17 @@
         <h1 class="split-question" id="split-question" tabindex="-1"></h1>
         <p class="message split-status" id="split-status" role="status"></p>
         <div class="halves" id="split-halves">
-          <section class="half" id="half-pro" data-side="pro" data-expanded="false" aria-labelledby="half-title-pro">
-            <div class="half-head">
-              <h2 class="half-title" id="half-title-pro">Side A, for</h2>
-              <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
+          <section class="half" id="half-pro" data-side="pro" data-expanded="false" data-collapsed="false" aria-labelledby="half-title-pro">
+            <div class="half-top" id="half-top-pro">
+              <div class="half-head">
+                <h2 class="half-title" id="half-title-pro">Side A, for</h2>
+                <div class="half-actions">
+                  <button type="button" class="pill-toggle" id="sources-pro" aria-expanded="true" aria-controls="claims-pro card-pro">Hide sources</button>
+                  <button type="button" class="pill-toggle" id="expand-pro" aria-pressed="false">Give A more room</button>
+                </div>
+              </div>
+              <p class="stance" id="stance-pro"></p>
             </div>
-            <p class="stance" id="stance-pro"></p>
             <p class="message" id="half-status-pro" role="status"></p>
             <div class="half-empty" id="half-empty-pro" hidden>
               <p id="half-empty-text-pro"></p>
@@ -119,12 +124,17 @@
             </article>
             <p class="half-meta" id="meta-pro"></p>
           </section>
-          <section class="half" id="half-con" data-side="con" data-expanded="false" aria-labelledby="half-title-con">
-            <div class="half-head">
-              <h2 class="half-title" id="half-title-con">Side B, against</h2>
-              <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
+          <section class="half" id="half-con" data-side="con" data-expanded="false" data-collapsed="false" aria-labelledby="half-title-con">
+            <div class="half-top" id="half-top-con">
+              <div class="half-head">
+                <h2 class="half-title" id="half-title-con">Side B, against</h2>
+                <div class="half-actions">
+                  <button type="button" class="pill-toggle" id="sources-con" aria-expanded="true" aria-controls="claims-con card-con">Hide sources</button>
+                  <button type="button" class="pill-toggle" id="expand-con" aria-pressed="false">Give B more room</button>
+                </div>
+              </div>
+              <p class="stance" id="stance-con"></p>
             </div>
-            <p class="stance" id="stance-con"></p>
             <p class="message" id="half-status-con" role="status"></p>
             <div class="half-empty" id="half-empty-con" hidden>
               <p id="half-empty-text-con"></p>
