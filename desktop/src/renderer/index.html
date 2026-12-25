@@ -47,6 +47,9 @@
           </div>
           <div class="tab-strip" role="tablist" aria-label="Topic sections">
             <button type="button" role="tab" id="tab-wiki" aria-selected="true" aria-controls="wiki-tab-panel">Wiki</button>
+            <button type="button" role="tab" id="tab-compile" aria-selected="false" aria-controls="compile-tab-panel" tabindex="-1">
+              Sources and Compile
+            </button>
           </div>
           <div id="wiki-tab-panel" role="tabpanel" aria-labelledby="tab-wiki">
             <div class="wiki-toolbar">
@@ -89,6 +92,83 @@
                 </details>
               </article>
             </div>
+          </div>
+          <div id="compile-tab-panel" role="tabpanel" aria-labelledby="tab-compile" hidden>
+            <fieldset class="mode-choice" id="compile-mode-choice" hidden>
+              <legend>This topic has not been compiled yet. Choose how:</legend>
+              <label class="radio">
+                <input type="radio" name="compile-mode" value="manual" />
+                <span><strong>Manual</strong>: you add source files for each side.</span>
+              </label>
+              <label class="radio">
+                <input type="radio" name="compile-mode" value="auto" />
+                <span><strong>Auto</strong>: the app searches the web for each side.</span>
+              </label>
+            </fieldset>
+            <p class="hint" id="compile-mode-label"></p>
+
+            <div id="compile-manual" hidden>
+              <p class="hint">
+                Files are copied into the topic's <code>raw</code> folder; your originals are not changed. A
+                <code>.url</code> file lists one web address per line; those pages are downloaded when you compile.
+                Downloaded pages are untrusted text and the wiki built from them is shown sanitized.
+              </p>
+              <div class="drop-zones">
+                <section class="drop-zone" id="drop-zone-pro" data-side="pro" aria-labelledby="drop-heading-pro">
+                  <h3 id="drop-heading-pro">Pro sources</h3>
+                  <p class="drop-hint">Drop .md, .txt or .url files here, or</p>
+                  <button type="button" id="choose-pro">Choose files…</button>
+                  <p class="message" id="drop-message-pro" role="status"></p>
+                  <ul class="rejected-list" id="drop-rejected-pro" aria-label="Files that were not added"></ul>
+                  <ul class="source-list" id="sources-pro" aria-label="Pro source files"></ul>
+                  <p class="hint" id="sources-empty-pro">No Pro sources yet.</p>
+                  <p class="notice" id="truncation-pro" hidden></p>
+                </section>
+                <section class="drop-zone" id="drop-zone-con" data-side="con" aria-labelledby="drop-heading-con">
+                  <h3 id="drop-heading-con">Con sources</h3>
+                  <p class="drop-hint">Drop .md, .txt or .url files here, or</p>
+                  <button type="button" id="choose-con">Choose files…</button>
+                  <p class="message" id="drop-message-con" role="status"></p>
+                  <ul class="rejected-list" id="drop-rejected-con" aria-label="Files that were not added"></ul>
+                  <ul class="source-list" id="sources-con" aria-label="Con source files"></ul>
+                  <p class="hint" id="sources-empty-con">No Con sources yet.</p>
+                  <p class="notice" id="truncation-con" hidden></p>
+                </section>
+              </div>
+            </div>
+
+            <div id="compile-auto" hidden>
+              <p class="hint">
+                The app searches the web for each side and reads the pages it finds. Search results are untrusted text
+                and the wiki built from them is shown sanitized. Only the first 12,000 characters of each side's
+                downloaded pages are used.
+              </p>
+              <label for="stance-pro">Pro stance (optional)</label>
+              <textarea id="stance-pro" rows="2" maxlength="2000" spellcheck="true" placeholder="arguments in favour of the topic"></textarea>
+              <label for="stance-con">Con stance (optional)</label>
+              <textarea id="stance-con" rows="2" maxlength="2000" spellcheck="true" placeholder="arguments against the topic"></textarea>
+            </div>
+
+            <div class="actions compile-actions">
+              <button type="button" id="compile-start" class="primary">Compile</button>
+              <button type="button" id="compile-cancel" hidden>Cancel</button>
+            </div>
+            <p class="notice" id="compile-blocked" role="status" hidden></p>
+
+            <div class="compile-progress" id="compile-progress" hidden>
+              <div class="side-progress">
+                <span class="side-progress-label" id="progress-label-pro">Pro</span>
+                <progress id="progress-pro" max="5" aria-labelledby="progress-label-pro"></progress>
+                <span class="side-progress-text" id="progress-text-pro"></span>
+              </div>
+              <div class="side-progress">
+                <span class="side-progress-label" id="progress-label-con">Con</span>
+                <progress id="progress-con" max="5" aria-labelledby="progress-label-con"></progress>
+                <span class="side-progress-text" id="progress-text-con"></span>
+              </div>
+              <ol class="compile-log" id="compile-log" aria-label="Compile steps" aria-live="polite"></ol>
+            </div>
+            <p class="message" id="compile-result" role="alert"></p>
           </div>
         </div>
       </section>
