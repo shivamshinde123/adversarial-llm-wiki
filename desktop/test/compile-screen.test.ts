@@ -191,7 +191,7 @@ describe('Sources and building screen', () => {
     assert.equal(text('compile-result'), COMPILE_SCREEN_MESSAGES.cancelling);
     assert.equal($<HTMLButtonElement>('compile-cancel').disabled, true);
 
-    const message = `${COMPILE_MESSAGES.cancelled} The Pro wiki had already been rebuilt; the Con wiki was kept as it was.`;
+    const message = `${COMPILE_MESSAGES.cancelled} The Side A wiki had already been rebuilt; the Side B wiki was kept as it was.`;
     finish({ ok: false, reason: 'cancelled', message, replaced: ['pro'], sides: null } as CompileResult);
     await settle();
     assert.equal(text('compile-result'), message);

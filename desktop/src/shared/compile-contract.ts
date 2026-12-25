@@ -83,7 +83,7 @@ export const SOURCE_REJECTION_MESSAGES: Readonly<Record<SourceRejection, string>
   bad_url_list:
     'A .url source must list one http:// or https:// address per line (blank lines and lines starting with # are skipped). Windows Internet Shortcut files are not supported.',
   exists: 'A source with this name is already on this side. Remove it first to replace it.',
-  busy: 'This topic is compiling. Add sources when the compile has finished.',
+  busy: 'This topic is being built. Add sources when the build has finished.',
   unreadable: 'This file could not be read.',
   too_many: `At most ${MAX_FILES_PER_ADD} files can be added at once.`,
 });
@@ -159,36 +159,36 @@ export const COMPILE_FAILURES: readonly CompileFailure[] = Object.freeze([
 
 /** One plain sentence or two per failure. No codes beyond the HTTP status a user may search for. */
 export const COMPILE_MESSAGES: Readonly<Record<CompileFailure, string>> = Object.freeze({
-  missing_key: 'No API key is set. Add your OpenRouter API key in Settings, then compile again.',
+  missing_key: 'No API key is set. Add your OpenRouter API key in Settings, then build again.',
   invalid_key:
     'OpenRouter rejected the API key (401). Check the key in Settings, or create a new key at openrouter.ai/keys.',
-  rate_limited: "OpenRouter's rate limit was reached (429). Wait a minute, then compile again.",
-  network: 'Could not reach OpenRouter. Check your internet connection, then compile again.',
-  offline: 'You are offline. Compiling needs an internet connection.',
+  rate_limited: "OpenRouter's rate limit was reached (429). Wait a minute, then build again.",
+  network: 'Could not reach OpenRouter. Check your internet connection, then build again.',
+  offline: 'You are offline. Building a wiki needs an internet connection.',
   no_search_results:
-    'The web search found nothing, so no wiki was compiled. The free search service limits how often it can be used: wait a few minutes and try again, reword the stances, or use a manual topic with your own sources.',
+    'The web search found nothing, so no wiki was built. The free search service limits how often it can be used: wait a few minutes and try again, reword the side descriptions, or add your own files instead.',
   no_source_content:
-    'The web search found pages, but none of them could be read, so no wiki was compiled. Try again later, or use a manual topic with your own sources.',
-  no_sources: 'There are no source files yet. Add .md, .txt or .url files to the Pro or Con side, then compile.',
-  busy: 'This topic is already being compiled, in this app or from the command line. Wait for that to finish, then try again.',
-  cancelled: 'Compile cancelled.',
+    'The web search found pages, but none of them could be read, so no wiki was built. Try again later, or add your own files instead.',
+  no_sources: 'There are no source files yet. Add .md, .txt or .url files to Side A or Side B, then build.',
+  busy: 'This topic is already being built, in this app or from the command line. Wait for that to finish, then try again.',
+  cancelled: 'Build cancelled.',
   swap_failed:
-    'A new wiki was built but could not replace the old one, usually because a file in the wiki folder is open in another program. Close it, then compile again.',
-  model_error: 'A model request through OpenRouter failed, so the compile stopped. Check the model id in Settings, or try again later.',
+    'A new wiki was built but could not replace the old one, usually because a file in the wiki folder is open in another program. Close it, then build again.',
+  model_error: 'A model request through OpenRouter failed, so the build stopped. Check the model id in Settings, or try again later.',
   helper_unavailable:
-    'The background helper is not running, so the compile could not run. Restart the app; if this keeps happening, open the logs from Settings.',
+    'The background helper is not running, so the build could not run. Restart the app; if this keeps happening, open the logs from Settings.',
   helper_restarted:
-    'The background helper stopped unexpectedly during the compile. Try again; if this keeps happening, open the logs from Settings.',
+    'The background helper stopped unexpectedly during the build. Try again; if this keeps happening, open the logs from Settings.',
   not_found: 'This topic no longer exists. It may have been renamed or deleted outside the app.',
-  error: 'The compile failed. Open the logs from Settings for details.',
+  error: 'The build failed. Open the logs from Settings for details.',
 });
 
 /** Shown for a side that compiled, or did not, in a compile that succeeded overall. */
 export const SIDE_OUTCOME_MESSAGES: Readonly<Record<SideOutcome, string>> = Object.freeze({
-  compiled: 'Compiled.',
+  compiled: 'Built.',
   no_sources: 'Skipped: no source files.',
-  no_search_results: 'Not compiled: the web search found nothing. Its previous wiki was kept. Try again in a few minutes.',
-  no_content: 'Not compiled: none of the search results could be read. Its previous wiki was kept.',
+  no_search_results: 'Not built: the web search found nothing. Its previous wiki was kept. Try again in a few minutes.',
+  no_content: 'Not built: none of the search results could be read. Its previous wiki was kept.',
 });
 
 export type CompileResult =

@@ -1,18 +1,23 @@
 /**
  * The primary UI speaks plain language (issue #52): no command-line or file
- * jargon in the page's own text or in the renderer's messages. Model and
- * wiki content, the core's own error messages (shared contracts) and the
- * topic-name rules are not checked here: they are the core's words.
+ * jargon in the page's own text, in the renderer's messages, or in the app's
+ * own build, source and debate messages (shared contracts and the main
+ * process) that the screens show. Model and wiki content, the Python core's
+ * check results and the topic-name rules are not checked here: they are the
+ * core's words.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import { JSDOM } from 'jsdom';
+import { keptNote } from '../src/main/compile-service.ts';
 import { COMPILE_SCREEN_MESSAGES } from '../src/renderer/compile-screen.ts';
 import { DEBATE_SCREEN_MESSAGES } from '../src/renderer/debate-screen.ts';
 import { HEALTH_MESSAGES } from '../src/renderer/health-screen.ts';
 import { LIBRARY_MESSAGES, MODE_LABEL } from '../src/renderer/library.ts';
 import { SPLIT_MESSAGES } from '../src/renderer/split-view.ts';
+import { COMPILE_MESSAGES, SIDE_OUTCOME_MESSAGES, SOURCE_REJECTION_MESSAGES } from '../src/shared/compile-contract.ts';
+import { DEBATE_GET_MESSAGES, DEBATE_MESSAGES } from '../src/shared/debate-contract.ts';
 
 const HTML = readFileSync(new URL('../src/renderer/index.html', import.meta.url), 'utf8');
 
@@ -69,5 +74,15 @@ describe('plain language in the primary UI', () => {
     check(messages(DEBATE_SCREEN_MESSAGES), 'Past debates');
     check(messages(HEALTH_MESSAGES), 'Check for issues');
     check(messages(SPLIT_MESSAGES), 'Both sides');
+  });
+
+  it('the build, source and debate messages the screens show', () => {
+    check(messages(COMPILE_MESSAGES), 'build result');
+    check(messages(SIDE_OUTCOME_MESSAGES), 'side result');
+    check(messages(SOURCE_REJECTION_MESSAGES), 'added files');
+    check(messages(DEBATE_MESSAGES), 'debate result');
+    check(messages(DEBATE_GET_MESSAGES), 'past debate');
+    const kept = [new Set<'pro' | 'con'>(), new Set<'pro' | 'con'>(['pro']), new Set<'pro' | 'con'>(['con']), new Set<'pro' | 'con'>(['pro', 'con'])];
+    check(kept.map((replaced) => keptNote(replaced)), 'stopped build');
   });
 });

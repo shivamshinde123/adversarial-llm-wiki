@@ -75,7 +75,7 @@ describe('result parsers', () => {
 
   it('a compile failure keeps a bounded one-line message and the sides that were replaced', () => {
     const parsed = parseCompileResult({
-      ok: false, reason: 'cancelled', message: `Compile cancelled.\nTraceback ${'x'.repeat(900)}`, replaced: ['pro', 'pro'], sides: null,
+      ok: false, reason: 'cancelled', message: `Build cancelled.\nTraceback ${'x'.repeat(900)}`, replaced: ['pro', 'pro'], sides: null,
       stack: 'Error: at server.py:12',
     });
     assert.equal(parsed.ok, false);

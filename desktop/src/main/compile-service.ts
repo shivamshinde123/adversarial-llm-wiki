@@ -118,7 +118,8 @@ const STOPPED_PART_WAY: ReadonlySet<CompileFailure> = new Set([
   'error',
 ]);
 
-const SIDE_LABEL: Readonly<Record<WikiSide, string>> = { pro: 'Pro', con: 'Con' };
+/** The renderer's side names, used in the messages it shows. */
+const SIDE_LABEL: Readonly<Record<WikiSide, string>> = { pro: 'Side A', con: 'Side B' };
 
 /** Maps a helper error code from `compile.start` to the failure the renderer shows. */
 export function compileFailure(error: unknown): CompileFailure {

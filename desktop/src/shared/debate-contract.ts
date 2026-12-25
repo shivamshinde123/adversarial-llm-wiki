@@ -160,8 +160,8 @@ export const DEBATE_MESSAGES: Readonly<Record<DebateFailure, string>> = Object.f
   rate_limited: "OpenRouter's rate limit was reached (429). Wait a minute, then try again.",
   network: 'Could not reach OpenRouter. Check your internet connection, then try again.',
   offline: 'You are offline. Debating needs an internet connection; you can still read past debates.',
-  not_compiled: 'Both wikis must be compiled before they can debate. Compile this topic first.',
-  busy: 'This topic is busy: it is compiling, or a debate round is running in this app or from the command line. Wait for it to finish, then try again.',
+  not_compiled: 'Both wikis must be built before they can debate. Build this topic first.',
+  busy: 'This topic is busy: it is being built, or a debate round is running in this app or from the command line. Wait for it to finish, then try again.',
   cancelled: 'Stopped. Nothing was saved for the step that was running.',
   debate_state:
     'This debate cannot take another round: it has reached the round limit, its saved state is damaged, or a round is running from the command line.',
@@ -178,7 +178,7 @@ export const DEBATE_MESSAGES: Readonly<Record<DebateFailure, string>> = Object.f
 export const DEBATE_GET_MESSAGES: Readonly<Record<DebateGetFailure, string>> = Object.freeze({
   topic_not_found: DEBATE_MESSAGES.not_found,
   debate_not_found: DEBATE_MESSAGES.debate_not_found,
-  damaged: "This debate's saved state (state.json) is damaged, so it cannot be shown or resumed. Its output.md is unchanged.",
+  damaged: "This debate's saved progress is damaged, so it cannot be shown or resumed. Its written text is unchanged.",
 });
 
 export type DebateResult =
