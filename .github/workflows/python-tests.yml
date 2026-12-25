@@ -15,8 +15,8 @@ concurrency:
 
 env:
   # The suite mocks every LLM and network call. An empty key makes any
-  # unmocked Anthropic call fail fast instead of reaching the API.
-  ANTHROPIC_API_KEY: ""
+  # unmocked OpenRouter call fail fast instead of reaching the API.
+  OPENROUTER_API_KEY: ""
   UV_VERSION: "0.14.0"
 
 jobs:

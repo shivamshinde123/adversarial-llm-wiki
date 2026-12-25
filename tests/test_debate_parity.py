@@ -23,7 +23,7 @@ from pathlib import Path
 from tests.test_server import TIMEOUT, Sidecar, _configure, _manual_topic
 
 TESTS = Path(__file__).resolve().parent
-KEY = "sk-ant-test-key-0123456789"
+KEY = "sk-or-v1-test-key-0123456789"
 TOPIC = "remote-work"
 QUESTION = "Should our team go fully remote?"
 SLUG = "should-our-team-go-fully-remote"
@@ -80,7 +80,7 @@ def _app_step(tmp_path: Path, topics_dir: Path, method: str, params: dict) -> di
 
 def _cli_debate(tmp_path: Path, topics_dir: Path, answers: list[str]) -> subprocess.CompletedProcess:
     env = {k: v for k, v in os.environ.items() if not k.startswith("ADVERSARIAL_WIKI_")}
-    env["ANTHROPIC_API_KEY"] = KEY
+    env["OPENROUTER_API_KEY"] = KEY
     return subprocess.run(
         [sys.executable, "-I", "-X", "utf8", "-c", CLI, "debate", "--topic", TOPIC, "--question", QUESTION,
          "--topics-dir", str(topics_dir)],

@@ -23,7 +23,7 @@ jobs:
       # Builds are unsigned; never let electron-builder look for a certificate.
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       # Every model and network call in tests is faked; an empty key fails fast.
-      ANTHROPIC_API_KEY: ''
+      OPENROUTER_API_KEY: ''
     defaults:
       run:
         shell: pwsh

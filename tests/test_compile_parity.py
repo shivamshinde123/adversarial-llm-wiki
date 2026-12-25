@@ -21,7 +21,7 @@ import pytest
 from tests.test_server import TIMEOUT, Sidecar, _configure
 
 TESTS = Path(__file__).resolve().parent
-KEY = "sk-ant-test-key-0123456789"
+KEY = "sk-or-v1-test-key-0123456789"
 
 # Runs the real CLI with the same fakes the helper contract tests use.
 CLI = (
@@ -72,7 +72,7 @@ def _cli_compile(tmp_path: Path, topic: str, mode: str) -> Path:
             for name, content in files.items():
                 (raw / name).write_text(content, encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if not k.startswith("ADVERSARIAL_WIKI_")}
-    env["ANTHROPIC_API_KEY"] = KEY
+    env["OPENROUTER_API_KEY"] = KEY
     completed = subprocess.run(
         [sys.executable, "-I", "-X", "utf8", "-c", CLI, "compile", "--topic", topic, f"--{mode}",
          "--topics-dir", str(topics_dir)],
