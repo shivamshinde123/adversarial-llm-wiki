@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <!-- Adversarial Wiki: one question split into two sides, Side A (cool gray) and Side B (warm tan).
+       The ring and the divider are 32 units wide so they land on whole pixels at 16 px.
+       Source for `npm run icons`; every other icon file is generated from this one. -->
+  <path d="M128 16 A112 112 0 0 0 128 240 Z" fill="#F2F3F5"/>
+  <path d="M128 16 A112 112 0 0 1 128 240 Z" fill="#E3DAD0"/>
+  <rect x="112" y="16" width="32" height="224" fill="#111111"/>
+  <circle cx="128" cy="128" r="112" fill="none" stroke="#111111" stroke-width="32"/>
+</svg>
