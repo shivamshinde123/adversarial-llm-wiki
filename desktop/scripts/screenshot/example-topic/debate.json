@@ -1,0 +1,12 @@
+{
+  "debateId": "should-our-team-try-a-four-day-week",
+  "question": "Should our team try a four-day week?",
+  "created": "2026-01-15T10:00:00Z",
+  "updated": "2026-01-15T10:05:00Z",
+  "proArgument": "A four-day week gives the team longer stretches of focus. Fewer days means fewer interruptions, as [[focus-time]] describes, and the fixed day off pushes the team to plan, see [[planning-discipline]].",
+  "conArgument": "A four-day week moves the work around rather than removing it. Customers still need answers on the fifth day, see [[coverage-gaps]], and longer days wear people down, see [[compressed-days]].",
+  "assumptions": "### Wiki A assumes:\nThe team's output is limited by interruptions, not by the hours it is available.\n\n### Wiki B assumes:\nThe team must be reachable five days a week in the same way it is today.\n\n## Before You Decide, Answer These\n1. Which of your team's work has to happen on a fixed day, and which can move?\n2. Is your team slowed more by interruptions or by waiting on each other?\n3. How would you know after a month whether the trial worked?",
+  "latestQuestions": "1. Which of your team's work has to happen on a fixed day, and which can move?\n2. Is your team slowed more by interruptions or by waiting on each other?\n3. How would you know after a month whether the trial worked?",
+  "proArticles": ["focus-time", "planning-discipline"],
+  "conArticles": ["coverage-gaps", "compressed-days"]
+}

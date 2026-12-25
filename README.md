@@ -1,8 +1,36 @@
 # Adversarial Wiki
 
+[![Python tests](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/python-tests.yml/badge.svg?branch=master)](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/python-tests.yml?query=branch%3Amaster)
+[![Desktop CI](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/desktop-ci.yml/badge.svg?branch=master)](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/desktop-ci.yml?query=branch%3Amaster)
+[![Windows installer](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/windows-installer.yml/badge.svg?branch=master)](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/windows-installer.yml?query=branch%3Amaster)
+[![Latest build](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/latest-build.yml/badge.svg)](https://github.com/shivamshinde123/adversarial-llm-wiki/actions/workflows/latest-build.yml)
+
 Two opposing knowledge bases that debate each other — and surface the hidden assumptions neither side is explicitly challenging.
 
 Inspired by Karpathy's LLM Wiki pattern, extended with adversarial debate and assumption surfacing.
+
+---
+
+## Latest build
+
+[![The desktop app's Both sides view: a question as the heading, Side A's claims on a cool gray half, Side B's on a warm tan half, each side's hidden assumption, then three questions and an answer box. Example data.](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/adversarial-wiki-split-screen.png)](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest)
+
+*The current `master` build of the desktop app, captured by CI from the real renderer with generic example
+data (no model was called). It updates by itself with every build.*
+
+**[Download the latest Windows x64 installer](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/adversarial-wiki-win-x64-unsigned-setup.exe)**
+(unsigned, Windows 10/11, per user) · [`SHA256SUMS`](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/SHA256SUMS) ·
+[release page with the commit, date and SHA-256](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest)
+
+The installer is **not code-signed**, so Windows warns you before it runs: check the SHA-256 first, as described
+in [Get the installer](#get-the-installer). You need your own [OpenRouter](https://openrouter.ai/keys) API key,
+entered in the app's **Settings**.
+
+These links always point at the newest `master` commit that passed every check. The
+[`Latest build`](.github/workflows/latest-build.yml) workflow republishes that commit's CI installer and
+screenshot as the rolling [`latest-build`](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/tag/latest-build) release, under the same file names
+each time, so this README never needs editing. It is a build channel, not a versioned release: the app's version
+stays 0.1.0, and nothing updates itself.
 
 ---
 
@@ -41,24 +69,31 @@ rights. The installer is **not code-signed**, and the app does not update itself
 
 ### Get the installer
 
-No GitHub Release has been published yet. Each push to `master` builds the installer in CI:
+Download the installer of the latest `master` build, and its checksums, from the rolling
+[`latest-build`](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest) release:
 
-1. Sign in to GitHub and open **Actions → Windows installer**. Pick the latest successful run on
-   `master`.
-2. Under **Artifacts**, download `adversarial-wiki-<version>-<commit>-win-x64-unsigned` (artifacts are
-   kept for 14 days) and unzip it. It holds the installer `adversarial-wiki-<version>-win-x64-setup.exe`,
-   `SHA256SUMS` and `build-info.json` (the commit and tool versions it was built from).
-3. Check that the installer is the one CI built. In PowerShell, in the unzipped folder:
+- [`adversarial-wiki-win-x64-unsigned-setup.exe`](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/adversarial-wiki-win-x64-unsigned-setup.exe), the unsigned
+  per-user installer
+- [`SHA256SUMS`](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/SHA256SUMS), the SHA-256 of the installer, `build-info.json` and the screenshot
+- [`build-info.json`](https://github.com/shivamshinde123/adversarial-llm-wiki/releases/latest/download/build-info.json), the commit, tool versions and CI run it was built from
 
-   ```powershell
-   Get-FileHash -Algorithm SHA256 .\adversarial-wiki-*-win-x64-setup.exe
-   Get-Content .\SHA256SUMS
-   ```
+The release is replaced automatically whenever a commit on `master` passes the Windows installer, Desktop CI
+and Python tests workflows. The release page names that commit and gives the installer's SHA-256. The installer
+is the one CI built and smoke-tested for that commit, renamed only; it is not rebuilt or changed.
 
-   The two hashes must match, and they also match the SHA-256 in the run's job summary. If they differ,
-   delete the file and do not run it.
+Check that the installer is the one CI built. In PowerShell, in the download folder:
 
-If a Release is published later, it will carry the same three files; check it the same way.
+```powershell
+Get-FileHash -Algorithm SHA256 .\adversarial-wiki-win-x64-unsigned-setup.exe
+Get-Content .\SHA256SUMS
+```
+
+The hash must match the installer's line in `SHA256SUMS` and the SHA-256 on the release page. If they differ,
+delete the file and do not run it.
+
+Every CI run also keeps its build as a workflow artifact for 14 days (**Actions → Windows installer**, signed in
+to GitHub), named `adversarial-wiki-<version>-<commit>-win-x64-unsigned`, with the installer under its original
+name `adversarial-wiki-<version>-win-x64-setup.exe`. Use that for a build of a pull request or an older commit.
 
 ### Install
 

@@ -1,0 +1,120 @@
+name: Latest build
+
+# Keeps the rolling `latest-build` GitHub Release (the README's download link
+# and screenshot) on the newest master commit that passed every check.
+#
+# It builds nothing itself. When the Windows installer, Desktop CI or Python
+# tests workflow finishes on a master push, it checks that all three
+# succeeded for that commit, downloads that commit's installer and screenshot
+# artifacts, verifies them and republishes them under stable names with
+# .github/scripts/latest-build.sh. Only the publish job can write, and only to
+# repository contents (the release and its tag).
+#
+# No loop: nothing here triggers on releases or tags, and writes made with
+# GITHUB_TOKEN start no workflow. A manual run is a dry run unless it is on
+# master and `dry_run` is turned off.
+
+on:
+  workflow_run:
+    workflows: [Windows installer, Desktop CI, Python tests]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Stage and check the assets without publishing (always on outside master)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: latest-build
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    name: Check and stage the latest master build
+    # Only master pushes of this repository, never pull requests or forks.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'master' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      ready: ${{ steps.stage.outputs.ready }}
+      sha: ${{ steps.commit.outputs.sha }}
+      publish: ${{ steps.commit.outputs.publish }}
+    steps:
+      - name: Check out the publish script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Pick the commit
+        id: commit
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          REF: ${{ github.ref }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$EVENT" = workflow_run ]; then
+            sha="$RUN_SHA"; publish=true; checks=push
+          elif [ "$REF" = refs/heads/master ]; then
+            sha="$GITHUB_SHA"; checks=push
+            if [ "$DRY_RUN" = false ]; then publish=true; else publish=false; fi
+          else
+            # Another branch: its checks ran for its pull request; never published.
+            sha="$GITHUB_SHA"; publish=false; checks=pull_request
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "checks=$checks" >> "$GITHUB_OUTPUT"
+          echo "Commit $sha, checks from $checks runs, publish: $publish"
+
+      - name: Check every workflow passed, download and verify the artifacts, stage the release
+        id: stage
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+          CHECKS: ${{ steps.commit.outputs.checks }}
+        run: bash .github/scripts/latest-build.sh --sha "$SHA" --event "$CHECKS" --out "$RUNNER_TEMP/latest-build"
+
+      - name: Upload the staged release for inspection
+        if: steps.stage.outputs.ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: latest-build-staged-${{ steps.commit.outputs.sha }}
+          path: ${{ runner.temp }}/latest-build/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the rolling latest-build release
+    needs: stage
+    if: needs.stage.outputs.ready == 'true' && needs.stage.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check out the publish script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Verify again and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.stage.outputs.sha }}
+        run: bash .github/scripts/latest-build.sh --sha "$SHA" --event push --out "$RUNNER_TEMP/latest-build" --publish

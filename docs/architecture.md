@@ -125,8 +125,9 @@ The threat model and the status of each item of Electron's security checklist ar
   in argv, the environment, logs or replies to the page. DPAPI protects it from other Windows users and
   other machines, not from other programs running as the same user.
 - **Builds:** unsigned per-user NSIS installer for Windows x64, no administrator rights, Electron fuses set
-  at package time, no auto-update and nothing published. CI builds the installer, records its SHA-256 and
-  smoke-tests it as a standard user.
+  at package time and no auto-update. CI builds the installer, records its SHA-256 and smoke-tests it as a
+  standard user. The only publishing is the rolling `latest-build` GitHub Release, which the `Latest build`
+  workflow refreshes, unchanged, from a `master` commit that passed every check.
 
 ## Files on disk
 

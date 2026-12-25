@@ -5,3 +5,5 @@ self-check/
 resources/
 .cache/
 installer-smoke/
+/dist-screenshot/
+/screenshot/

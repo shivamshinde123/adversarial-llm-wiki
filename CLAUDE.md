@@ -152,7 +152,7 @@ The core invariants above hold for the app too. In particular:
 - Every IPC channel checks the sender and validates every argument; errors reach the page only as fixed messages. A new channel or screen updates `desktop/SECURITY.md` in the same change.
 - OpenRouter is the only provider (no Anthropic fallback); the model is an OpenRouter id, configurable, and defaults to `anthropic/claude-opus-4.6` in both `llm.py` and `settings-contract.ts`. Anthropic keys (`sk-ant-...`) are refused and never sent.
 - Tests never call OpenRouter or the web: use mocks, the stub helper or the helper's fake mode.
-- Builds stay unsigned, per-user NSIS for Windows x64, with no auto-update and no publishing.
+- Builds stay unsigned, per-user NSIS for Windows x64, with no auto-update. electron-builder never publishes (`--publish never`, `publish: null`); the only publishing is the rolling `latest-build` GitHub Release, which `.github/workflows/latest-build.yml` refreshes from a green `master` build's CI artifacts. The installer workflow itself stays read-only.
 
 ## graphify
 
