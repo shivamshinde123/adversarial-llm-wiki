@@ -330,7 +330,7 @@ export class Library {
       state.className = 'topic-state';
 
       button.append(name, state);
-      button.addEventListener('click', () => void this.openTopic(topic.name));
+      button.addEventListener('click', () => void this.openTopic(topic.name, true));
       li.append(button);
       return li;
     });
@@ -396,8 +396,11 @@ export class Library {
     if (focus) this.#ui.startTitle.focus?.();
   }
 
-  /** Opens a topic on its Both sides view; the Both wikis screen starts each built side at its index. */
-  async openTopic(name: string): Promise<void> {
+  /**
+   * Opens a topic on its Both sides view; the Both wikis screen starts each built side at its index.
+   * With `focus`, keyboard focus moves to the topic's heading, or to the message when it cannot open.
+   */
+  async openTopic(name: string, focus = false): Promise<void> {
     const request = ++this.#topicRequest;
     // Another topic starts on Both sides; reopening the same one (after a build) keeps the screen.
     if ((this.#selected !== name || this.#ui.topicView.hidden) && this.#section !== 'overview') this.selectSection('overview');
@@ -412,13 +415,17 @@ export class Library {
     try {
       result = await this.#api.topics.get(name);
     } catch {
-      if (request === this.#topicRequest) this.#showTopicMessage(LIBRARY_MESSAGES.topicFailed, 'error');
+      if (request === this.#topicRequest) {
+        this.#showTopicMessage(LIBRARY_MESSAGES.topicFailed, 'error');
+        if (focus) this.#ui.topicEmpty.focus?.();
+      }
       return;
     }
     if (request !== this.#topicRequest) return;
     if (!result.found) {
       this.#detail = null;
       this.#showTopicMessage(LIBRARY_MESSAGES.topicGone, 'error');
+      if (focus) this.#ui.topicEmpty.focus?.();
       return;
     }
     const topic = result.topic;
@@ -431,6 +438,7 @@ export class Library {
     ui.topicCompiled.textContent = topic.lastCompiled === null ? LIBRARY_MESSAGES.notBuilt : LIBRARY_MESSAGES.built(topic.lastCompiled);
     this.#renderSideTitles(topic.name);
     this.#onTopicShown(topic);
+    if (focus) this.#ui.sectionTitle[this.#section].focus?.({ preventScroll: true });
     await Promise.all(WIKI_SIDES.map((side) => this.#openSide(side)));
   }
 

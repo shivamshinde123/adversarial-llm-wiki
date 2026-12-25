@@ -262,4 +262,23 @@ describe('first run, Settings and the start screen (renderer bundle, jsdom)', ()
     assert.deepEqual(sent(IPC_CHANNELS.compileStart), []);
     assert.match($('compile-blocked').textContent ?? '', /Add at least one source file/);
   });
+
+  it('Your topics: opening a topic moves keyboard focus to its question', async () => {
+    const { $, win, submit, doc } = await boot(view({ configured: true }));
+    const manual = doc.querySelector('input[name="mode"][value="manual"]') as HTMLInputElement;
+    manual.checked = true;
+    manual.dispatchEvent(new win.Event('change'));
+    $<HTMLInputElement>('new-topic-name').value = 'Team offsite';
+    $('new-topic-name').dispatchEvent(new win.Event('input'));
+    await submit('new-topic-form');
+    $('header-library').click();
+    await settle();
+    assert.equal($('home-view').hidden, false);
+    const item = doc.querySelector('.topic-item[data-topic="Team offsite"]') as HTMLButtonElement;
+    item.focus();
+    item.click();
+    await settle();
+    assert.equal($('topic-view').hidden, false);
+    assert.equal(doc.activeElement, $('split-question'));
+  });
 });
